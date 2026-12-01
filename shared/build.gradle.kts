@@ -140,6 +140,23 @@ val generateI18nStrings =
         outputDirectory.set(layout.buildDirectory.dir("generated/i18n/commonMain/kotlin"))
     }
 
+val generateAppBuildInfo =
+    tasks.register("generateAppBuildInfo") {
+        val appVersion = providers.gradleProperty("appVersion").orElse("1.0.0")
+        val output = layout.buildDirectory.dir("generated/buildInfo/commonMain/kotlin")
+        inputs.property("appVersion", appVersion)
+        outputs.dir(output)
+        doLast {
+            val target = output.get().file("cg/creamgod/boarderless/AppBuildInfo.kt").asFile
+            target.parentFile.mkdirs()
+            target.writeText(
+                "package cg.creamgod.boarderless\n\n" +
+                    "/** Build-time application version shared by every platform. */\n" +
+                    "internal const val AppVersion = \"${appVersion.get()}\"\n",
+            )
+        }
+    }
+
 kotlin {
     listOf(
         iosArm64(),
@@ -208,6 +225,7 @@ kotlin {
         }
         commonMain {
             kotlin.srcDir(generateI18nStrings)
+            kotlin.srcDir(generateAppBuildInfo)
         }
         jvmMain.dependencies {
             implementation(libs.ktor.client.okhttp)

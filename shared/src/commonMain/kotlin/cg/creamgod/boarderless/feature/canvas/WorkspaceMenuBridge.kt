@@ -35,4 +35,5 @@ object WorkspaceMenuCommands {
     const val Paste = "paste"
     const val Duplicate = "duplicate"
     const val SelectAll = "select-all"
+    const val Preferences = "preferences"
 }

@@ -29,7 +29,9 @@ internal fun FrameWindowScope.WorkspaceMenuBar(
 ) {
     MenuBar {
         Menu(Strings.menu.file()) {
-            Command(bridge, "new-thought", Strings.content.newThought(), keyHint = "N")
+            Command(bridge, "new-thought", Strings.content.newThought())
+            Command(bridge, WorkspaceMenuCommands.Preferences, Strings.menu.preferences())
+            Separator()
             if (bridge.has("cancel-media-import")) {
                 Command(bridge, "cancel-media-import", Strings.media.cancelImport())
             } else if (bridge.has("import-media")) {
@@ -37,22 +39,22 @@ internal fun FrameWindowScope.WorkspaceMenuBar(
             }
             Command(bridge, "export-canvas", Strings.canvasExport.title())
             Separator()
-            Command(bridge, WorkspaceMenuCommands.Search, Strings.toolbar.search(), KeyShortcut(Key.F, meta = true))
-            Command(bridge, WorkspaceMenuCommands.CommandPalette, Strings.palette.commandPalette(), KeyShortcut(Key.K, meta = true))
+            Command(bridge, WorkspaceMenuCommands.Search, Strings.toolbar.search())
+            Command(bridge, WorkspaceMenuCommands.CommandPalette, Strings.palette.commandPalette())
             Separator()
             Item(Strings.menu.closeWindow(), shortcut = KeyShortcut(Key.W, meta = true), onClick = onCloseWindow)
         }
         Menu(Strings.menu.edit()) {
-            Command(bridge, "undo", Strings.palette.undo(), KeyShortcut(Key.Z, meta = true))
-            Command(bridge, "redo", Strings.palette.redo(), KeyShortcut(Key.Z, meta = true, shift = true))
+            Command(bridge, "undo", Strings.palette.undo())
+            Command(bridge, "redo", Strings.palette.redo())
             Separator()
-            Command(bridge, WorkspaceMenuCommands.Cut, Strings.inspector.cut(), KeyShortcut(Key.X, meta = true))
-            Command(bridge, WorkspaceMenuCommands.Copy, Strings.inspector.copy(), KeyShortcut(Key.C, meta = true))
-            Command(bridge, WorkspaceMenuCommands.Paste, Strings.inspector.paste(), KeyShortcut(Key.V, meta = true))
-            Command(bridge, WorkspaceMenuCommands.Duplicate, Strings.inspector.duplicate(), KeyShortcut(Key.D, meta = true))
-            Command(bridge, "delete", Strings.palette.deleteSelection(), keyHint = "⌫")
+            Command(bridge, WorkspaceMenuCommands.Cut, Strings.inspector.cut())
+            Command(bridge, WorkspaceMenuCommands.Copy, Strings.inspector.copy())
+            Command(bridge, WorkspaceMenuCommands.Paste, Strings.inspector.paste())
+            Command(bridge, WorkspaceMenuCommands.Duplicate, Strings.inspector.duplicate())
+            Command(bridge, "delete", Strings.palette.deleteSelection())
             Separator()
-            Command(bridge, WorkspaceMenuCommands.SelectAll, Strings.common.selectAll(), KeyShortcut(Key.A, meta = true))
+            Command(bridge, WorkspaceMenuCommands.SelectAll, Strings.common.selectAll())
         }
         Menu(Strings.menu.arrange()) {
             Command(bridge, "edit-selected", Strings.palette.editSelectedThought(), keyHint = "↩")

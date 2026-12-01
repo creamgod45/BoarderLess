@@ -24,6 +24,13 @@ class CanvasExportRuntime(
     val maxPixels: Long = 4_194_304,
     val chooseDestination: (suspend (name: String, format: CanvasExportFormat, canWrite: () -> Boolean) -> CanvasExportDestination?)? = null,
 ) {
+    fun withSafetyLimits(maxDimension: Int, maxPixels: Long) = CanvasExportRuntime(
+        usesBrowserDownload = usesBrowserDownload,
+        maxDimension = maxDimension,
+        maxPixels = maxPixels,
+        chooseDestination = chooseDestination,
+    )
+
     companion object { val Unavailable = CanvasExportRuntime() }
 }
 

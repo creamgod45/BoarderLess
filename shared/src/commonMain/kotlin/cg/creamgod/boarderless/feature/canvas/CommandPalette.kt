@@ -283,6 +283,19 @@ internal fun filterPaletteEntries(
         )
 }
 
+/** Puts previously selected commands first while keeping the current workspace catalog authoritative. */
+internal fun prioritizeRecentPaletteEntries(
+    entries: List<PaletteEntry>,
+    recentEntryIds: List<String>,
+): List<PaletteEntry> {
+    if (entries.isEmpty() || recentEntryIds.isEmpty()) return entries
+    val byId = entries.associateBy(PaletteEntry::id)
+    val recent = recentEntryIds.distinct().mapNotNull(byId::get).filter(PaletteEntry::enabled)
+    if (recent.isEmpty()) return entries
+    val recentIds = recent.mapTo(mutableSetOf(), PaletteEntry::id)
+    return recent + entries.filterNot { it.id in recentIds }
+}
+
 @Composable
 internal fun CommandPalette(
     query: String,
