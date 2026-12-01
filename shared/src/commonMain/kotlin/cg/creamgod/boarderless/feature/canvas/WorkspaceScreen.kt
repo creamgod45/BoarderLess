@@ -160,9 +160,14 @@ import cg.creamgod.boarderless.data.inspectWorkspaceDraftBackup
 import cg.creamgod.boarderless.data.mediaActivityAllowsPublication
 import cg.creamgod.boarderless.data.persistence.CanvasDisplaySettings
 import cg.creamgod.boarderless.data.persistence.CanvasPreferences
+import cg.creamgod.boarderless.data.persistence.CommandPalettePreferences
+import cg.creamgod.boarderless.data.persistence.DefaultNodeLayout
+import cg.creamgod.boarderless.data.persistence.KeyboardShortcutAction
+import cg.creamgod.boarderless.data.persistence.KeyboardShortcutPreferences
 import cg.creamgod.boarderless.data.persistence.QuickScheme
 import cg.creamgod.boarderless.data.persistence.QuickSchemeStore
 import cg.creamgod.boarderless.data.persistence.UiPreferences
+import cg.creamgod.boarderless.data.persistence.ThemePreference
 import cg.creamgod.boarderless.data.playGifFrames
 import cg.creamgod.boarderless.data.presencePublicationIsLive
 import cg.creamgod.boarderless.data.publishWorkspacePresence
@@ -238,11 +243,13 @@ import cg.creamgod.boarderless.domain.model.RelationDirection
 import cg.creamgod.boarderless.domain.model.RelationId
 import cg.creamgod.boarderless.domain.model.TextNode
 import cg.creamgod.boarderless.domain.model.TextAnchor
+import cg.creamgod.boarderless.domain.model.TextPlacement
 import cg.creamgod.boarderless.domain.model.Vec2
 import cg.creamgod.boarderless.domain.model.VectorPath
 import cg.creamgod.boarderless.domain.model.Viewport
 import cg.creamgod.boarderless.domain.model.Workspace
 import cg.creamgod.boarderless.domain.model.WorkspaceId
+import cg.creamgod.boarderless.AppVersion
 import cg.creamgod.boarderless.domain.model.containsFill
 import cg.creamgod.boarderless.domain.model.containsStroke
 import cg.creamgod.boarderless.i18n.LanguagePreference
@@ -1120,6 +1127,8 @@ fun WorkspaceScreen(
     onReduceMotionChange: (Boolean) -> Unit = {},
     languagePreference: LanguagePreference = LanguagePreference.System,
     onLanguagePreferenceChange: (LanguagePreference) -> Unit = {},
+    themePreference: ThemePreference = ThemePreference.System,
+    onThemePreferenceChange: (ThemePreference) -> Unit = {},
     menuBridge: WorkspaceMenuBridge? = null,
     recentWorkspacesPublisher: RecentWorkspacesPublisher = RecentWorkspacesPublisher.None,
     draftBackupRuntime: DraftBackupRuntime = DraftBackupRuntime.Unavailable,
@@ -1164,6 +1173,8 @@ fun WorkspaceScreen(
     }
     var pendingPreparedAsset by remember(repository) { mutableStateOf<WorkspaceAsset?>(null) }
     val canvasPreferences = remember { CanvasPreferences() }
+    val commandPalettePreferences = remember { CommandPalettePreferences() }
+    var recentCommandPaletteEntryIds by remember { mutableStateOf(commandPalettePreferences.recentEntryIds()) }
     val quickSchemeStore = remember(repository, quickSchemeRepository, awaitedQuickSchemeRepository) { awaitedQuickSchemeRepository ?: (quickSchemeRepository ?: repository.quickSchemeRepository ?: QuickSchemeStore()).awaited() }
     val legacySchemeReader = legacyQuickSchemeReader ?: repository.legacyQuickSchemeReader
     val libraryPreferences =
@@ -1232,6 +1243,31 @@ fun WorkspaceScreen(
     var selectedRelationId by remember { mutableStateOf<RelationId?>(null) }
     var inspectorTextEditing by remember { mutableStateOf(false) }
     val uiPreferences = remember { UiPreferences() }
+    var scrollZoomSensitivity by remember { mutableStateOf(uiPreferences.scrollZoomSensitivity) }
+    var canvasPanSensitivity by remember { mutableStateOf(uiPreferences.canvasPanSensitivity) }
+    val keyboardShortcutPreferences = remember { KeyboardShortcutPreferences() }
+    var keyboardShortcuts by remember {
+        mutableStateOf(KeyboardShortcutAction.entries.associateWith(keyboardShortcutPreferences::get))
+    }
+    fun shortcutMatches(action: KeyboardShortcutAction, event: androidx.compose.ui.input.key.KeyEvent): Boolean {
+        val shortcut = keyboardShortcuts[action] ?: return false
+        val commandPressed = event.isMetaPressed || event.isCtrlPressed
+        val keyMatches = event.key.keyCode == shortcut.keyCode ||
+            (action == KeyboardShortcutAction.Delete &&
+                shortcut == KeyboardShortcutPreferences.defaults[KeyboardShortcutAction.Delete] && event.key == Key.Backspace)
+        return keyMatches &&
+            commandPressed == shortcut.command && event.isShiftPressed == shortcut.shift && event.isAltPressed == shortcut.alt
+    }
+    var defaultNodeTextPlacement by remember { mutableStateOf(uiPreferences.defaultNodeTextPlacement) }
+    var defaultCanvasBackground by remember { mutableStateOf(uiPreferences.defaultCanvasBackground) }
+    var defaultCanvasGridStyle by remember { mutableStateOf(uiPreferences.defaultCanvasGridStyle) }
+    var defaultNodeShape by remember { mutableStateOf(uiPreferences.defaultNodeShape) }
+    var defaultNodeLayout by remember { mutableStateOf(uiPreferences.defaultNodeLayout) }
+    var exportMaxDimension by remember { mutableStateOf(uiPreferences.exportMaxDimension) }
+    var exportMaxPixels by remember { mutableStateOf(uiPreferences.exportMaxPixels) }
+    val configuredCanvasExportRuntime = remember(canvasExportRuntime, exportMaxDimension, exportMaxPixels) {
+        canvasExportRuntime.withSafetyLimits(exportMaxDimension, exportMaxPixels)
+    }
     var colorPickerModel by remember { mutableStateOf(uiPreferences.colorPickerModel) }
     var collapsedInspectorSections by remember {
         mutableStateOf(uiPreferences.collapsedInspectorSections)
@@ -1420,6 +1456,7 @@ fun WorkspaceScreen(
     var compactInspectorExpanded by remember { mutableStateOf(false) }
     var libraryDragPreview by remember { mutableStateOf<LibraryDragPreview?>(null) }
     var showCommandPalette by remember { mutableStateOf(false) }
+    var showPreferences by remember { mutableStateOf(false) }
     var commandPaletteQuery by remember { mutableStateOf("") }
     var selectedSchemeId by remember { mutableStateOf<Int?>(schemes.lastOrNull()?.id) }
     var schemeNameDraft by remember { mutableStateOf(schemes.lastOrNull()?.name.orEmpty()) }
@@ -1998,7 +2035,29 @@ fun WorkspaceScreen(
         uiScope.launch {
             statusMessage = Strings.status.creating(title)
             try {
-                val opened = repository.createWorkspace(activeSession, title)
+                var opened = repository.createWorkspace(activeSession, title)
+                val initialCanvasStyle = cg.creamgod.boarderless.domain.model.CanvasStyle(
+                    backgroundToken = defaultCanvasBackground,
+                    gridStyle = defaultCanvasGridStyle,
+                )
+                if (repository.supportsCanvasStyle && opened.workspace.canvasStyle != initialCanvasStyle) {
+                    val before = opened.workspace.canvasStyle
+                    val operation = cg.creamgod.boarderless.domain.history.UpdateCanvasStyleOperation(
+                        randomUuid(), opened.workspace.canvasStyleVersion, before, initialCanvasStyle,
+                    )
+                    opened = when (val outcome = repository.submit(opened, operation)) {
+                        is cg.creamgod.boarderless.data.SubmitOutcome.Accepted -> opened.copy(
+                            workspaceVersion = outcome.workspaceVersion,
+                            lastServerSeq = outcome.lastServerSeq,
+                            workspace = opened.workspace.copy(
+                                version = opened.workspace.version + 1,
+                                canvasStyle = initialCanvasStyle,
+                                canvasStyleVersion = opened.workspace.canvasStyleVersion + 1,
+                            ),
+                        )
+                        is cg.creamgod.boarderless.data.SubmitOutcome.Conflict -> outcome.current
+                    }
+                }
                 adoptWorkspace(opened, Strings.status.createdAllChangesSaved(opened.workspace.title))
                 refreshWorkspaceSummaries(opened)
                 workspaceNameDraft = Strings.content.newThinkingSpace()
@@ -2178,7 +2237,31 @@ fun WorkspaceScreen(
         connectionFailed = false
         statusMessage = Strings.status.connectingToWorkspace()
         try {
-            val opened = repository.openOrCreateWorkspace(WorkspaceLaunchRequests.pending.value?.takeIf { it.matches(workspaceStorageMode) }?.workspaceId)
+            var opened = repository.openOrCreateWorkspace(WorkspaceLaunchRequests.pending.value?.takeIf { it.matches(workspaceStorageMode) }?.workspaceId)
+            if (repository.supportsCanvasStyle && opened.workspace.version == 0L && opened.workspace.objects.isEmpty()) {
+                val initialStyle = cg.creamgod.boarderless.domain.model.CanvasStyle(
+                    backgroundToken = defaultCanvasBackground,
+                    gridStyle = defaultCanvasGridStyle,
+                )
+                if (opened.workspace.canvasStyle != initialStyle) {
+                    val before = opened.workspace.canvasStyle
+                    val operation = cg.creamgod.boarderless.domain.history.UpdateCanvasStyleOperation(
+                        randomUuid(), opened.workspace.canvasStyleVersion, before, initialStyle,
+                    )
+                    opened = when (val outcome = repository.submit(opened, operation)) {
+                        is cg.creamgod.boarderless.data.SubmitOutcome.Accepted -> opened.copy(
+                            workspaceVersion = outcome.workspaceVersion,
+                            lastServerSeq = outcome.lastServerSeq,
+                            workspace = opened.workspace.copy(
+                                version = opened.workspace.version + 1,
+                                canvasStyle = initialStyle,
+                                canvasStyleVersion = opened.workspace.canvasStyleVersion + 1,
+                            ),
+                        )
+                        is cg.creamgod.boarderless.data.SubmitOutcome.Conflict -> outcome.current
+                    }
+                }
+            }
             adoptWorkspace(
                 opened,
                 if (repository.isLocalOnly) {
@@ -2709,9 +2792,14 @@ fun WorkspaceScreen(
 
     fun addTextNode(
         screenPosition: Vec2,
-        shape: NodeShape = NodeShape.RoundedRectangle,
+        shape: NodeShape? = null,
     ) {
         if (inputBlocked || pendingNewNode != null) return
+        val preferredShape = shape ?: defaultNodeShape
+        val resolvedShape = preferredShape.takeIf { it in repository.supportedNodeShapes }
+            ?: NodeShape.RoundedRectangle.takeIf { it in repository.supportedNodeShapes }
+            ?: repository.supportedNodeShapes.firstOrNull()
+            ?: NodeShape.RoundedRectangle
         val id = CanvasObjectId(randomUuid())
         nextNodeNumber += 1
         val worldPosition = viewport.screenToWorld(screenPosition)
@@ -2725,7 +2813,8 @@ fun WorkspaceScreen(
                     ),
                 text = "",
                 zIndex = nextNodeNumber.toLong(),
-                shape = shape,
+                shape = resolvedShape,
+                textPlacement = defaultNodeTextPlacement,
             )
         pendingNewNode = node
         multiSelectionMode = false
@@ -2735,7 +2824,7 @@ fun WorkspaceScreen(
         statusMessage = Strings.status.draftingThoughtNotSavedYet()
     }
 
-    fun addTextNodeAtCenter(shape: NodeShape = NodeShape.RoundedRectangle) {
+    fun addTextNodeAtCenter(shape: NodeShape? = null) {
         addTextNode(
             Vec2(
                 x = canvasSize.width / 2f - 130f * density * viewport.zoom,
@@ -4064,50 +4153,60 @@ fun WorkspaceScreen(
     }
 
     val commandPaletteEntries =
-        workspacePaletteEntries(
-            WorkspacePaletteContext(
-                history.workspace,
-                selectedIds,
-                selectedRelationId,
-                repository.supportsSequenceDiagrams,
-                repository.supportsVectorPaths,
-                canvasInteractionBlocked,
-                submissionQueue.isEmpty,
-                syncInProgress,
-                inputBlocked,
-                session?.canEditContent == true,
-                session != null,
-                connectionFailed,
-                workspaceSwitchInProgress,
-                pendingRecoveryBusy,
-                mediaImportRuntime.selectSource != null,
-                mediaImportBusy,
-                mediaImportLabel,
-                workspaceChangeAllowed,
-                visibleLibraryEntries,
-                areaSelectionMode,
-                history.canUndo,
-                history.canRedo,
-                canAutoLayoutSelection(),
-                canDistributeSelection(),
-                selectionClipboardPayload() != null,
-                canvasBackgroundLabel(canvasBackgroundToken),
-                displaySettings.showGrid,
-                displaySettings.snapToGrid,
-                reduceTransparency,
-                reduceMotion,
-                languagePreference,
-            ),
-        ) + listOf(PaletteEntry(id = "edit-sequence", title = Strings.sequence.editTitle(), subtitle = Strings.sequence.editHint(),
-            keywords = "sequence edit participant message 時序 編輯 參與者 訊息",
-            enabled = repository.supportsSequenceDiagrams && !inputBlocked && !mediaImportBusy && !syncInProgress && submissionQueue.isEmpty &&
-                selectedIds.singleOrNull() in history.workspace.sequenceDiagrams)) + if (canvasExportRuntime.chooseDestination != null) listOf(
-            PaletteEntry(id = "export-canvas", title = Strings.canvasExport.title(), subtitle = Strings.canvasExport.hint(),
-                keywords = "export png pdf image 匯出 圖片", enabled = !canvasInteractionBlocked && !brushMode && editingId == null &&
-                    !mediaImportBusy && !syncInProgress && submissionQueue.isEmpty && history.workspace.objects.isNotEmpty())
-        ) else emptyList()
+        prioritizeRecentPaletteEntries(
+            workspacePaletteEntries(
+                WorkspacePaletteContext(
+                    history.workspace,
+                    selectedIds,
+                    selectedRelationId,
+                    repository.supportsSequenceDiagrams,
+                    repository.supportsVectorPaths,
+                    canvasInteractionBlocked,
+                    submissionQueue.isEmpty,
+                    syncInProgress,
+                    inputBlocked,
+                    session?.canEditContent == true,
+                    session != null,
+                    connectionFailed,
+                    workspaceSwitchInProgress,
+                    pendingRecoveryBusy,
+                    mediaImportRuntime.selectSource != null,
+                    mediaImportBusy,
+                    mediaImportLabel,
+                    workspaceChangeAllowed,
+                    visibleLibraryEntries,
+                    areaSelectionMode,
+                    history.canUndo,
+                    history.canRedo,
+                    canAutoLayoutSelection(),
+                    canDistributeSelection(),
+                    selectionClipboardPayload() != null,
+                    canvasBackgroundLabel(canvasBackgroundToken),
+                    displaySettings.showGrid,
+                    displaySettings.snapToGrid,
+                    reduceTransparency,
+                    reduceMotion,
+                    languagePreference,
+                ),
+            ) + listOf(PaletteEntry(id = "edit-sequence", title = Strings.sequence.editTitle(), subtitle = Strings.sequence.editHint(),
+                keywords = "sequence edit participant message 時序 編輯 參與者 訊息",
+                enabled = repository.supportsSequenceDiagrams && !inputBlocked && !mediaImportBusy && !syncInProgress && submissionQueue.isEmpty &&
+                    selectedIds.singleOrNull() in history.workspace.sequenceDiagrams),
+                PaletteEntry(id = "layout-default", title = Strings.preferences.layoutUsingDefault(), subtitle = Strings.preferences.defaultNodeLayout(),
+                    keywords = "default automatic layout horizontal vertical 預設 自動 排列 水平 垂直",
+                    enabled = canAutoLayoutSelection())) + if (canvasExportRuntime.chooseDestination != null) listOf(
+                PaletteEntry(id = "export-canvas", title = Strings.canvasExport.title(), subtitle = Strings.canvasExport.hint(),
+                    keywords = "export png pdf image 匯出 圖片", enabled = !canvasInteractionBlocked && !brushMode && editingId == null &&
+                        !mediaImportBusy && !syncInProgress && submissionQueue.isEmpty && history.workspace.objects.isNotEmpty())
+            ) else emptyList(),
+            recentCommandPaletteEntryIds,
+        )
 
     fun invokePaletteEntry(entry: PaletteEntry) {
+        if (showCommandPalette && entry.enabled && commandPaletteEntries.any { it.id == entry.id }) {
+            runCatching { commandPalettePreferences.recordSelection(entry.id) }
+                .onSuccess { recentCommandPaletteEntryIds = it }
+        }
         showCommandPalette = false
         commandPaletteQuery = ""
         when (entry.id) {
@@ -4195,6 +4294,12 @@ fun WorkspaceScreen(
 
             "layout-horizontal" -> {
                 autoLayoutSelection(DiagramLayoutMode.HorizontalFlow)
+            }
+
+            "layout-default" -> {
+                autoLayoutSelection(
+                    if (defaultNodeLayout == DefaultNodeLayout.Horizontal) DiagramLayoutMode.HorizontalFlow else DiagramLayoutMode.VerticalTree,
+                )
             }
 
             "layout-tree" -> {
@@ -4485,6 +4590,19 @@ fun WorkspaceScreen(
         }
     }
 
+    fun openPreferences() {
+        showPreferences = true
+        showCommandPalette = false
+        showCompactMenu = false
+        commandPaletteQuery = ""
+        showSchemeLibrary = false
+        showComponentLibrary = false
+        showWorkspaceSwitcher = false
+        showMembersPanel = false
+        showLayersPanel = false
+        showHistoryPanel = false
+    }
+
     fun selectAllObjects() {
         selectedIds = topLevelSelectionIds(history.workspace.objects.values)
         selectedRelationId = null
@@ -4505,6 +4623,7 @@ fun WorkspaceScreen(
                 commandPaletteEntries.forEach { put(it.id, it.enabled && !textEditing) }
                 put(WorkspaceMenuCommands.Search, !textEditing)
                 put(WorkspaceMenuCommands.CommandPalette, !textEditing)
+                put(WorkspaceMenuCommands.Preferences, true)
                 put(WorkspaceMenuCommands.Cut, hasSelection && !inputBlocked && !textEditing)
                 put(WorkspaceMenuCommands.Copy, hasSelection && !textEditing)
                 put(WorkspaceMenuCommands.Paste, !inputBlocked && !textEditing)
@@ -4518,6 +4637,7 @@ fun WorkspaceScreen(
                     when (id) {
                         WorkspaceMenuCommands.Search -> openCanvasSearch()
                         WorkspaceMenuCommands.CommandPalette -> toggleCommandPalette()
+                        WorkspaceMenuCommands.Preferences -> openPreferences()
                         WorkspaceMenuCommands.Cut -> cutSelection()
                         WorkspaceMenuCommands.Copy -> copySelection()
                         WorkspaceMenuCommands.Paste -> pasteFromClipboard()
@@ -4580,7 +4700,7 @@ fun WorkspaceScreen(
                         }
                         return@onKeyEvent true
                     }
-                    if (event.type == KeyEventType.KeyDown && command && event.key == Key.K) {
+                    if (event.type == KeyEventType.KeyDown && shortcutMatches(KeyboardShortcutAction.CommandPalette, event)) {
                         toggleCommandPalette()
                         return@onKeyEvent true
                     }
@@ -4592,12 +4712,12 @@ fun WorkspaceScreen(
                         return@onKeyEvent false
                     }
                     when {
-                        !command && event.key == Key.N -> {
+                        shortcutMatches(KeyboardShortcutAction.NewNode, event) -> {
                             addTextNodeAtCenter()
                             true
                         }
 
-                        command && !event.isShiftPressed && !event.isAltPressed && event.key == Key.F -> {
+                        shortcutMatches(KeyboardShortcutAction.Search, event) -> {
                             openCanvasSearch()
                             true
                         }
@@ -4607,37 +4727,37 @@ fun WorkspaceScreen(
                             true
                         }
 
-                        command && event.key == Key.Z && event.isShiftPressed -> {
+                        shortcutMatches(KeyboardShortcutAction.Redo, event) -> {
                             redo()
                             true
                         }
 
-                        command && event.key == Key.Z -> {
+                        shortcutMatches(KeyboardShortcutAction.Undo, event) -> {
                             undo()
                             true
                         }
 
-                        command && event.key == Key.A -> {
+                        shortcutMatches(KeyboardShortcutAction.SelectAll, event) -> {
                             selectAllObjects()
                             true
                         }
 
-                        command && event.key == Key.C -> {
+                        shortcutMatches(KeyboardShortcutAction.Copy, event) -> {
                             copySelection()
                             true
                         }
 
-                        command && event.key == Key.X -> {
+                        shortcutMatches(KeyboardShortcutAction.Cut, event) -> {
                             cutSelection()
                             true
                         }
 
-                        command && event.key == Key.V -> {
+                        shortcutMatches(KeyboardShortcutAction.Paste, event) -> {
                             pasteFromClipboard()
                             true
                         }
 
-                        command && event.key == Key.D -> {
+                        shortcutMatches(KeyboardShortcutAction.Duplicate, event) -> {
                             duplicateSelection()
                             true
                         }
@@ -4660,7 +4780,7 @@ fun WorkspaceScreen(
                             startEditingSelectedNode()
                         }
 
-                        event.key == Key.Delete || event.key == Key.Backspace -> {
+                        shortcutMatches(KeyboardShortcutAction.Delete, event) -> {
                             deleteSelection()
                             true
                         }
@@ -4750,6 +4870,8 @@ fun WorkspaceScreen(
             GridCanvas(
                 viewport = viewport,
                 density = density,
+                scrollZoomSensitivity = scrollZoomSensitivity,
+                canvasPanSensitivity = canvasPanSensitivity,
                 showGrid = displaySettings.showGrid,
                 gridColor =
                     customNodeColor(canvasGridStyle.colorToken)?.let { Color(it.r, it.g, it.b) }
@@ -5677,7 +5799,7 @@ fun WorkspaceScreen(
         val compactModalVisible =
             compactLayout && !showCommandPalette && (
                 showCompactMenu || showWorkspaceSwitcher || showComponentLibrary || showSchemeLibrary ||
-                    showLayersPanel || showHistoryPanel || showMembersPanel
+                    showLayersPanel || showHistoryPanel || showMembersPanel || showPreferences
             )
         LaunchedEffect(compactLayout, compactModalVisible, showCommandPalette) {
             if (compactLayout && (compactModalVisible || showCommandPalette)) {
@@ -5942,6 +6064,7 @@ fun WorkspaceScreen(
                     )
                     ShellButton(Strings.canvasBackground.gridTitle(), icon = ShellIcon.Grid,
                         enabled = repository.supportsCanvasStyle && !inputBlocked, onClick = { openCanvasGridEditor() })
+                    ShellButton(label = Strings.menu.preferences(), onClick = ::openPreferences)
                 }
             }
         }
@@ -6190,6 +6313,7 @@ fun WorkspaceScreen(
                                 modifier = Modifier.width(inspectorWidth - 16.dp),
                             )
                         }
+                        ShellButton(Strings.menu.preferences(), onClick = ::openPreferences, modifier = Modifier.width(inspectorWidth - 16.dp))
                     }
                     CollapsibleSectionHeader(
                         label = Strings.common.historyActions(),
@@ -8524,7 +8648,7 @@ fun WorkspaceScreen(
             )
         }
 
-        if (shouldShowStatusOverlay(compactModalVisible || compactInspectorAvailable || showOriginalSubmissionReview, showCommandPalette)) {
+        if (shouldShowStatusOverlay(compactModalVisible || compactInspectorAvailable || showOriginalSubmissionReview || showPreferences, showCommandPalette)) {
             CanvasStatusSurface(
                 modifier =
                     Modifier
@@ -9309,7 +9433,7 @@ fun WorkspaceScreen(
             val exportBackground = remember { canvasBackgroundToken }
             val exportCapture = remember { runCatching { CanvasExportCapture(exportOwner, history.workspace, exportEpoch) }.getOrNull() }
             if (exportCapture != null) {
-                CanvasExportDialog(exportCapture, exportSelection, exportEpoch, canvasExportRuntime, mediaImportRuntime,
+                CanvasExportDialog(exportCapture, exportSelection, exportEpoch, configuredCanvasExportRuntime, mediaImportRuntime,
                     exportBackground, readLive = {
                         CanvasExportLive(session, history.workspace, draftReviewScopeId,
                             showCanvasExport && !connectionFailed && !workspaceSwitchInProgress && !mediaImportBusy &&
@@ -9535,6 +9659,99 @@ fun WorkspaceScreen(
                         applied
                     } finally { draftPublicationBusy = false }
                 }, onDismiss = { showLocalSync = false })
+        }
+        if (showPreferences) {
+            val preferenceOnlineStatus = when {
+                repository.isLocalOnly -> Strings.preferences.onlineUnused()
+                session == null -> Strings.preferences.onlineWaiting()
+                connectionFailed -> Strings.preferences.onlineOffline()
+                realtimeOwner != null && realtimeStatus == BackendRealtimeStatus.Live -> Strings.preferences.onlineRealtime()
+                else -> Strings.preferences.onlineConnected()
+            }
+            val localStorageStatus = if (repository.isLocalOnly) Strings.preferences.localActive() else Strings.preferences.localDrafts()
+            val onlineStorageStatus = when {
+                repository.isLocalOnly -> Strings.preferences.onlineUnused()
+                connectionFailed -> Strings.preferences.onlineOffline()
+                session != null -> Strings.preferences.onlineConnected()
+                else -> Strings.preferences.onlineWaiting()
+            }
+            PreferencesDialog(
+                languagePreference = languagePreference,
+                themePreference = themePreference,
+                onThemePreferenceChange = onThemePreferenceChange,
+                languages = Localization.languages,
+                onLanguagePreferenceChange = onLanguagePreferenceChange,
+                onlineStatus = preferenceOnlineStatus,
+                storageMode = workspaceStorageMode ?: if (repository.isLocalOnly) cg.creamgod.boarderless.data.WorkspaceStorageMode.Local else cg.creamgod.boarderless.data.WorkspaceStorageMode.Server,
+                localStorageStatus = localStorageStatus,
+                onlineStorageStatus = onlineStorageStatus,
+                savedStatus = statusMessage.ifBlank { Strings.preferences.noPendingChanges() },
+                pendingSaveCount = submissionQueue.size,
+                appVersion = AppVersion,
+                defaultNodeTextPlacement = defaultNodeTextPlacement,
+                defaultCanvasBackground = defaultCanvasBackground,
+                defaultCanvasGridStyle = defaultCanvasGridStyle,
+                defaultNodeShape = defaultNodeShape,
+                defaultNodeLayout = defaultNodeLayout,
+                keyboardShortcuts = keyboardShortcuts,
+                scrollZoomSensitivity = scrollZoomSensitivity,
+                canvasPanSensitivity = canvasPanSensitivity,
+                exportMaxDimension = exportMaxDimension,
+                exportMaxPixels = exportMaxPixels,
+                onDefaultNodeTextPlacementChange = { value ->
+                    runCatching { uiPreferences.defaultNodeTextPlacement = value }
+                        .onSuccess { defaultNodeTextPlacement = value }
+                },
+                onDefaultCanvasBackgroundChange = { value ->
+                    runCatching { uiPreferences.defaultCanvasBackground = value }
+                        .onSuccess { defaultCanvasBackground = value }
+                },
+                onDefaultCanvasGridStyleChange = { value ->
+                    runCatching { uiPreferences.defaultCanvasGridStyle = value }
+                        .onSuccess { defaultCanvasGridStyle = value }
+                },
+                onDefaultNodeShapeChange = { value ->
+                    runCatching { uiPreferences.defaultNodeShape = value }
+                        .onSuccess { defaultNodeShape = value }
+                },
+                onDefaultNodeLayoutChange = { value ->
+                    runCatching { uiPreferences.defaultNodeLayout = value }
+                        .onSuccess { defaultNodeLayout = value }
+                },
+                onKeyboardShortcutChange = { action, shortcut ->
+                    val conflict = shortcut != null && keyboardShortcuts.any { (otherAction, current) ->
+                        otherAction != action && (current == shortcut ||
+                            (otherAction == KeyboardShortcutAction.Delete &&
+                                current == KeyboardShortcutPreferences.defaults[KeyboardShortcutAction.Delete] &&
+                                action != KeyboardShortcutAction.Delete && shortcut.keyCode == Key.Backspace.keyCode))
+                    }
+                    if (conflict) false else runCatching {
+                        keyboardShortcutPreferences.set(action, shortcut)
+                        keyboardShortcuts = keyboardShortcuts + (action to shortcut)
+                    }.isSuccess
+                },
+                onResetKeyboardShortcuts = {
+                    keyboardShortcutPreferences.reset()
+                    keyboardShortcuts = KeyboardShortcutAction.entries.associateWith(keyboardShortcutPreferences::get)
+                },
+                onScrollZoomSensitivityChange = { value ->
+                    runCatching { uiPreferences.scrollZoomSensitivity = value }
+                        .onSuccess { scrollZoomSensitivity = value }
+                },
+                onCanvasPanSensitivityChange = { value ->
+                    runCatching { uiPreferences.canvasPanSensitivity = value }
+                        .onSuccess { canvasPanSensitivity = value }
+                },
+                onExportMaxDimensionChange = { value ->
+                    runCatching { uiPreferences.exportMaxDimension = value }
+                        .onSuccess { exportMaxDimension = value }
+                },
+                onExportMaxPixelsChange = { value ->
+                    runCatching { uiPreferences.exportMaxPixels = value }
+                        .onSuccess { exportMaxPixels = value }
+                },
+                onDismiss = { showPreferences = false },
+            )
         }
         if (showCommandPalette) {
             CommandPalette(
@@ -10220,6 +10437,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawArrowHead(
 private fun GridCanvas(
     viewport: Viewport,
     density: Float,
+    scrollZoomSensitivity: Float,
+    canvasPanSensitivity: Float,
     showGrid: Boolean,
     gridColor: Color,
     gridPattern: String,
@@ -10250,13 +10469,15 @@ private fun GridCanvas(
             Modifier
                 .fillMaxSize()
                 .relationLineDrag(lineDragEnabled, onLineBegin, onLineMove, onLineEnd, onLineCancel)
-                .pointerInput(Unit) {
+                .pointerInput(scrollZoomSensitivity) {
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent()
                             if (event.type == PointerEventType.Scroll) {
                                 val change = event.changes.firstOrNull() ?: continue
-                                val factor = if (change.scrollDelta.y > 0f) 0.9f else 1.1f
+                                if (change.scrollDelta.y == 0f) continue
+                                val zoomStep = 0.1f * scrollZoomSensitivity
+                                val factor = if (change.scrollDelta.y > 0f) 1f - zoomStep else 1f + zoomStep
                                 currentPan(
                                     currentViewport.zoomAt(
                                         screenPoint = Vec2(change.position.x, change.position.y),
@@ -10290,7 +10511,7 @@ private fun GridCanvas(
                             }
                         if (completed) currentMarqueeCommit(start, end, additive) else currentMarqueeCancel()
                     }
-                }.pointerInput(areaSelectionMode) {
+                }.pointerInput(areaSelectionMode, canvasPanSensitivity) {
                     awaitEachGesture {
                         val event = awaitPointerEvent()
                         val down = event.changes.firstOrNull { it.pressed && !it.previousPressed } ?: return@awaitEachGesture
@@ -10298,18 +10519,18 @@ private fun GridCanvas(
                         down.consume()
                         drag(down.id) { change ->
                             val delta = change.positionChange()
-                            currentPan(currentViewport.panBy(Vec2(delta.x, delta.y)))
+                            currentPan(currentViewport.panBy(Vec2(delta.x * canvasPanSensitivity, delta.y * canvasPanSensitivity)))
                             change.consume()
                         }
                     }
-                }.pointerInput(areaSelectionMode) {
+                }.pointerInput(areaSelectionMode, canvasPanSensitivity) {
                     if (!areaSelectionMode) detectTransformGestures { centroid, pan, gestureZoom, _ ->
                         currentPan(
                             currentViewport
                                 .zoomAt(
                                     screenPoint = Vec2(centroid.x, centroid.y),
                                     factor = gestureZoom,
-                                ).panBy(Vec2(pan.x, pan.y)),
+                                ).panBy(Vec2(pan.x * canvasPanSensitivity, pan.y * canvasPanSensitivity)),
                         )
                     }
                 },

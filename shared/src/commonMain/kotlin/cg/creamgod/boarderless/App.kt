@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.tooling.preview.Preview
 import cg.creamgod.boarderless.data.DraftBackupRuntime
@@ -21,6 +22,7 @@ import cg.creamgod.boarderless.data.DraftImportRuntime
 import cg.creamgod.boarderless.data.MediaImportRuntime
 import cg.creamgod.boarderless.data.RecentWorkspacesPublisher
 import cg.creamgod.boarderless.data.persistence.UiPreferences
+import cg.creamgod.boarderless.data.persistence.ThemePreference
 import cg.creamgod.boarderless.designsystem.BoarderLessTheme
 import cg.creamgod.boarderless.feature.canvas.WorkspaceMenuBridge
 import cg.creamgod.boarderless.feature.canvas.WorkspaceScreen
@@ -54,6 +56,12 @@ fun App(
     var reduceTransparency by remember { mutableStateOf(uiPreferences.reduceTransparency) }
     var reduceMotion by remember { mutableStateOf(uiPreferences.reduceMotion) }
     var languagePreference by remember { mutableStateOf(uiPreferences.language) }
+    var themePreference by remember { mutableStateOf(uiPreferences.theme) }
+    val darkTheme = when (themePreference) {
+        ThemePreference.System -> isSystemInDarkTheme()
+        ThemePreference.Light -> false
+        ThemePreference.Dark -> true
+    }
     val systemLanguageTag = Locale.current.toLanguageTag()
     var languageReady by remember { mutableStateOf(false) }
     LaunchedEffect(languagePreference, systemLanguageTag) {
@@ -153,7 +161,7 @@ fun App(
     }
     // Wait for the first catalog so the UI never flashes English before switching language.
     if (!languageReady) return
-    BoarderLessTheme(reduceTransparency = reduceTransparency) {
+    BoarderLessTheme(darkTheme = darkTheme, reduceTransparency = reduceTransparency) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (workspaceStorageRuntime != null && storageMode == null) {
                 cg.creamgod.boarderless.feature.canvas.WorkspaceStorageChooser(storagePreferenceFailed) { chosen ->
@@ -194,6 +202,11 @@ fun App(
                         uiPreferences.reduceMotion = enabled
                     },
                     languagePreference = languagePreference,
+                    themePreference = themePreference,
+                    onThemePreferenceChange = { preference ->
+                        themePreference = preference
+                        uiPreferences.theme = preference
+                    },
                     onLanguagePreferenceChange = { preference ->
                         languagePreference = preference
                         uiPreferences.language = preference
