@@ -5061,234 +5061,6 @@ fun WorkspaceScreen(
             )
 
             WorkspaceSequenceScenes(history.workspace, viewport, sel.dragPreviews, sel.transformPreviews)
-            (sequenceMembership.visibleNodes(history.workspace) + listOfNotNull(sel.pendingNewNode))
-                .sortedBy { it.zIndex }
-                .forEach { node ->
-                    val previewToken = dialogs.colorPreviewToken?.takeIf { dialogs.colorPickerTargets?.contains(node.id) == true }
-                    TextNodeCard(
-                        node = if (previewToken != null) node.copy(colorToken = previewToken) else node,
-                        viewport = viewport,
-                        previewDelta = sel.dragPreviews[node.id] ?: Vec2.Zero,
-                        previewTransform = sel.transformPreviews[node.id],
-                        selected = node.id in sel.selectedIds,
-                        reduceMotion = reduceMotion,
-                        editing = sel.editingId == node.id,
-                        interactionEnabled = !canvasInteractionBlocked,
-                        mutationEnabled = !inputBlocked,
-                        tapSelectedToEdit = !compactLayout,
-                        selectionOnly = compactLayout && sel.multiSelectionMode,
-                        onKeyboardFocus = {
-                            sel.selectedRelationId = null
-                            if (!(compactLayout && sel.multiSelectionMode)) sel.selectedIds = setOf(node.id)
-                            if (sel.editingId != node.id) sel.editingId = null
-                        },
-                        onSelect = { additive ->
-                            sel.selectedRelationId = null
-                            sel.selectedIds =
-                                hierarchyAwareSelectionAfterObjectTap(
-                                    selectedIds = sel.selectedIds,
-                                    objectId = node.id,
-                                    additive = additive || (compactLayout && sel.multiSelectionMode),
-                                    objectsById = history.workspace.objects,
-                                )
-                            if (sel.editingId != node.id) sel.editingId = null
-                        },
-                        onStartEditing = {
-                            sel.selectedRelationId = null
-                            sel.selectedIds = setOf(node.id)
-                            sel.editingId = node.id
-                        },
-                        onDragPreview = preview@{ delta, bypassSnapping ->
-                            val selectedMovingIds =
-                                if (node.id in sel.selectedIds) {
-                                    sel.selectedIds
-                                } else {
-                                    setOf(node.id).also {
-                                        sel.selectedIds = it
-                                        sel.editingId = null
-                                    }
-                                }
-                            val movingIds = movableSelectionObjectIds(history.workspace, selectedMovingIds)
-                            if (movingIds.isEmpty()) {
-                                sel.dragPreviews = emptyMap()
-                                sel.alignmentGuides = AlignmentGuides()
-                                return@preview
-                            }
-                            val snapResult =
-                                when {
-                                    bypassSnapping -> {
-                                        AlignmentSnapResult(delta)
-                                    }
-
-                                    displaySettings.snapToGrid -> {
-                                        AlignmentSnapResult(
-                                            gridSnappedSelectionDelta(
-                                                anchorPosition = node.transform.position,
-                                                rawDelta = delta,
-                                                gridSize = GridSize * density,
-                                            ),
-                                        )
-                                    }
-
-                                    else -> {
-                                        calculateAlignmentSnap(
-                                            movingTransform = node.transform,
-                                            otherTransforms =
-                                                history.workspace.objects.values
-                                                    .filterIsInstance<TextNode>()
-                                                    .filter { it.id !in movingIds }
-                                                    .map { it.transform },
-                                            rawDelta = delta,
-                                            threshold = 8f * density / viewport.zoom,
-                                        )
-                                    }
-                                }
-                            sel.dragPreviews = movingIds.associateWith { snapResult.delta }
-                            sel.alignmentGuides =
-                                AlignmentGuides(
-                                    verticalWorldX = snapResult.verticalWorldX,
-                                    horizontalWorldY = snapResult.horizontalWorldY,
-                                )
-                        },
-                        onDragCancel = {
-                            sel.dragPreviews = emptyMap()
-                            sel.alignmentGuides = AlignmentGuides()
-                        },
-                        onDragCommit = commit@{ delta, bypassSnapping ->
-                            val movingIds =
-                                movableSelectionObjectIds(
-                                    history.workspace,
-                                    if (node.id in sel.selectedIds) sel.selectedIds else setOf(node.id),
-                                )
-                            val committedDelta = sel.dragPreviews[node.id] ?: delta
-                            sel.dragPreviews = emptyMap()
-                            sel.alignmentGuides = AlignmentGuides()
-                            if (movingIds.isEmpty()) {
-                                sync.statusMessage = Strings.status.unlockGroupAndAllOf()
-                            } else {
-                                val appliedDelta =
-                                    if (displaySettings.snapToGrid && !bypassSnapping) {
-                                        gridSnappedSelectionDelta(
-                                            anchorPosition = node.transform.position,
-                                            rawDelta = committedDelta,
-                                            gridSize = GridSize * density,
-                                        )
-                                    } else {
-                                        committedDelta
-                                    }
-                                if (appliedDelta == Vec2.Zero) return@commit
-                                val changes =
-                                    movingIds.mapNotNull { id ->
-                                        history.workspace.objectById(id)?.let { movingObject ->
-                                            val before = movingObject.transform
-                                            TransformChange(
-                                                objectId = id,
-                                                expectedVersion = movingObject.version,
-                                                before = before,
-                                                after = before.copy(position = before.position + appliedDelta),
-                                            )
-                                        }
-                                    }
-                                val transformOperation =
-                                    TransformObjectsOperation(
-                                        operationId = "move-${node.id.value}-${history.workspace.version}",
-                                        changes = changes,
-                                    )
-                                val reparentNodes =
-                                    sel.selectedIds
-                                        .mapNotNull { id -> history.workspace.objectById(id) as? TextNode }
-                                        .takeIf { selectedNodes ->
-                                            selectedNodes.isNotEmpty() &&
-                                                selectedNodes.size == sel.selectedIds.size &&
-                                                movingIds == sel.selectedIds
-                                        }
-                                val nextParentId =
-                                    reparentNodes?.let { selectedNodes ->
-                                        groupDropTargetId(
-                                            groups =
-                                                history.workspace.objects.values
-                                                    .filterIsInstance<GroupFrame>(),
-                                            movingTransforms =
-                                                selectedNodes.map { selectedNode ->
-                                                    selectedNode.transform.copy(
-                                                        position = selectedNode.transform.position + appliedDelta,
-                                                    )
-                                                },
-                                        )
-                                    }
-                                val parentChanges =
-                                    reparentNodes.orEmpty().mapNotNull { selectedNode ->
-                                        if (selectedNode.parentId == nextParentId) {
-                                            null
-                                        } else {
-                                            ParentChange(
-                                                objectId = selectedNode.id,
-                                                expectedVersion = selectedNode.version + 1,
-                                                before = selectedNode.parentId,
-                                                after = nextParentId,
-                                            )
-                                        }
-                                    }
-                                if (parentChanges.isNotEmpty()) {
-                                    dispatchOperation(
-                                        TransactionOperation(
-                                            operationId = "move-reparent-${node.id.value}-${history.workspace.version}",
-                                            operations =
-                                                listOf(
-                                                    transformOperation,
-                                                    ReparentObjectsOperation(
-                                                        operationId = "reparent-after-move-${node.id.value}",
-                                                        changes = parentChanges,
-                                                    ),
-                                                ),
-                                        ),
-                                    )
-                                } else {
-                                    dispatchOperation(transformOperation)
-                                }
-                            }
-                        },
-                        onTextCommit = { text ->
-                            if (sel.pendingNewNode?.id == node.id) {
-                                val committedNode = commitNewNodeDraft(node, text)
-                                if (committedNode == null) {
-                                    sel.pendingNewNode = null
-                                    sel.editingId = null
-                                    sel.selectedIds = emptySet()
-                                    sync.statusMessage =
-                                        if (sync.submissionQueue.isEmpty) {
-                                            Strings.status.draftDiscardedAllChangesSaved()
-                                        } else {
-                                            Strings.status.draftDiscardedSavingChanges(sync.submissionQueue.size)
-                                        }
-                                } else {
-                                    sel.pendingNewNode = committedNode
-                                    dispatchOperation(CreateObjectsOperation("create-${node.id.value}", listOf(committedNode)),
-                                        onSaved = {
-                                            sel.pendingNewNode = null
-                                            sel.editingId = null
-                                            sel.selectedIds = setOf(node.id)
-                                        },
-                                        onFailed = { sel.editingId = node.id })
-                                }
-                            } else if (text != node.text) {
-                                dispatchOperation(
-                                    EditTextOperation(
-                                        operationId = "edit-${node.id.value}-${history.workspace.version}",
-                                        changes = listOf(TextChange(node.id, node.version, node.text,
-                                            text.ifBlank { Strings.content.untitledThought() })),
-                                    ),
-                                    onSaved = { sel.editingId = null },
-                                    onFailed = { sel.editingId = node.id },
-                                )
-                            } else {
-                                sel.editingId = null
-                            }
-                            canvasFocusRequester.requestFocus()
-                        },
-                    )
-                }
-
             val externalNodes = history.workspace.objects.values.filterIsInstance<cg.creamgod.boarderless.domain.model.ExternalMediaNode>()
             val giphyReferences = remember(sync.session?.userId, sync.session?.clientId, sync.session?.workspace?.id, dialogs.externalGiphyKey, presenceActivity.epoch) { GiphyVisibleReferences() }
             val giphyClient = remember(giphyReferences) { GiphyClient(dialogs.externalGiphyKey) }
@@ -5303,8 +5075,9 @@ fun WorkspaceScreen(
                 !sync.connectionFailed && !directory.workspaceSwitchInProgress && mediaActivityAllowsPublication(presenceActivityFlow.value, giphyEpoch)
             val visibleReferences = visibleGiphyReferences(externalNodes, viewport, sel.canvasSize, sel.transformPreviews,
                 presenceActivity.copy(available = giphyScopeCurrent()), sel.dragPreviews)
-            key(giphyReferences) {
-                val resolutions by giphyReferences.entries.collectAsState()
+            // Resolutions and their fetch effect stay scoped to the reference set, as before.
+            val giphyResolutionsState = key(giphyReferences) {
+                val resolutionsState = giphyReferences.entries.collectAsState()
                 val retryRevision by giphyReferences.retryRevision.collectAsState()
                 LaunchedEffect(giphyReferences, visibleReferences, retryRevision) {
                     giphyReferences.replaceVisible(visibleReferences)
@@ -5313,104 +5086,344 @@ fun WorkspaceScreen(
                         giphyReferences.resolvePendingWhenActive(::giphyScopeCurrent, giphyClient::resolveReferences)
                     }
                 }
-                externalNodes.forEach { node -> key(giphyReferences, node.id) {
-                    ExternalMediaNodeCard(node, viewport, sel.canvasSize, sel.dragPreviews[node.id] ?: Vec2.Zero, sel.transformPreviews[node.id], dialogs.externalGiphyKey.isNotBlank(),
-                        resolutions[node.reference] ?: GiphyReferenceResolution.Pending,
-                        mediaImportRuntime, reduceMotion, node.id in sel.selectedIds, !canvasInteractionBlocked, !inputBlocked,
-                        canPublish = { giphyScopeCurrent() &&
-                            (history.workspace.objects[node.id] as? cg.creamgod.boarderless.domain.model.ExternalMediaNode)?.reference == node.reference &&
-                            giphyReferences.entries.value[node.reference] == resolutions[node.reference] },
-                        onSelect = { sel.selectedRelationId = null; sel.editingId = null; sel.selectedIds = setOf(node.id) },
-                        onDragPreview = { delta ->
-                            val movingIds = movableSelectionObjectIds(history.workspace, setOf(node.id))
-                            sel.dragPreviews = movingIds.associateWith { delta }
-                        },
-                        onDragCancel = { sel.dragPreviews = emptyMap() },
-                        onDragCommit = commit@{ delta ->
-                            val committedDelta = sel.dragPreviews[node.id] ?: delta
-                            sel.dragPreviews = emptyMap()
-                            val current = history.workspace.objectById(node.id) ?: return@commit
-                            if (inputBlocked || current.locked || current.version != node.version || committedDelta == Vec2.Zero) return@commit
-                            dispatchOperation(TransformObjectsOperation("move-giphy-${node.id.value}-${history.workspace.version}",
-                                listOf(TransformChange(node.id, current.version, current.transform, current.transform.copy(position = current.transform.position + committedDelta)))))
-                        })
-                } }
+                resolutionsState
             }
+            val resolutions by giphyResolutionsState
 
-            history.workspace.objects.values
-                .filterIsInstance<MediaNode>()
-                .sortedBy { it.zIndex }
-                .forEach { node ->
-                    MediaNodeCard(
-                        node = node,
-                        asset = directory.workspaceAssets[node.assetId],
-                        session = sync.session,
-                        mediaRuntime = mediaImportRuntime,
-                        reduceMotion = reduceMotion,
-                        canvasSize = sel.canvasSize,
-                        viewport = viewport,
-                        previewDelta = sel.dragPreviews[node.id] ?: Vec2.Zero,
-                        previewTransform = sel.transformPreviews[node.id],
-                        selected = node.id in sel.selectedIds,
-                        interactionEnabled = !canvasInteractionBlocked,
-                        mutationEnabled = !inputBlocked,
-                        selectionOnly = compactLayout && sel.multiSelectionMode,
-                        onSelect = { additive ->
-                            sel.selectedRelationId = null
-                            sel.editingId = null
-                            sel.selectedIds =
-                                hierarchyAwareSelectionAfterObjectTap(
-                                    selectedIds = sel.selectedIds,
-                                    objectId = node.id,
-                                    additive = additive || (compactLayout && sel.multiSelectionMode),
-                                    objectsById = history.workspace.objects,
-                                )
-                        },
-                        onDragPreview = { delta ->
-                            val roots =
-                                if (node.id in sel.selectedIds) {
-                                    sel.selectedIds
-                                } else {
-                                    setOf(node.id).also {
-                                        sel.selectedIds = it
+            // Text, GIPHY and media nodes share one pass in zIndex order, so the layer order decides
+            // what draws (and receives pointer input) on top regardless of node type. Ties keep the
+            // previous per-type order: text, then GIPHY, then media.
+            val layeredNodes: List<CanvasObject> =
+                (sequenceMembership.visibleNodes(history.workspace) + listOfNotNull(sel.pendingNewNode)) +
+                    externalNodes +
+                    history.workspace.objects.values.filterIsInstance<MediaNode>()
+            canvasNodeDrawOrder(layeredNodes)
+                .forEach { layered ->
+                    when (layered) {
+                        is TextNode -> key("text", layered.id) {
+                            val node = layered
+                            val previewToken = dialogs.colorPreviewToken?.takeIf { dialogs.colorPickerTargets?.contains(node.id) == true }
+                            TextNodeCard(
+                                node = if (previewToken != null) node.copy(colorToken = previewToken) else node,
+                                viewport = viewport,
+                                previewDelta = sel.dragPreviews[node.id] ?: Vec2.Zero,
+                                previewTransform = sel.transformPreviews[node.id],
+                                selected = node.id in sel.selectedIds,
+                                reduceMotion = reduceMotion,
+                                editing = sel.editingId == node.id,
+                                interactionEnabled = !canvasInteractionBlocked,
+                                mutationEnabled = !inputBlocked,
+                                tapSelectedToEdit = !compactLayout,
+                                selectionOnly = compactLayout && sel.multiSelectionMode,
+                                onKeyboardFocus = {
+                                    sel.selectedRelationId = null
+                                    if (!(compactLayout && sel.multiSelectionMode)) sel.selectedIds = setOf(node.id)
+                                    if (sel.editingId != node.id) sel.editingId = null
+                                },
+                                onSelect = { additive ->
+                                    sel.selectedRelationId = null
+                                    sel.selectedIds =
+                                        hierarchyAwareSelectionAfterObjectTap(
+                                            selectedIds = sel.selectedIds,
+                                            objectId = node.id,
+                                            additive = additive || (compactLayout && sel.multiSelectionMode),
+                                            objectsById = history.workspace.objects,
+                                        )
+                                    if (sel.editingId != node.id) sel.editingId = null
+                                },
+                                onStartEditing = {
+                                    sel.selectedRelationId = null
+                                    sel.selectedIds = setOf(node.id)
+                                    sel.editingId = node.id
+                                },
+                                onDragPreview = preview@{ delta, bypassSnapping ->
+                                    val selectedMovingIds =
+                                        if (node.id in sel.selectedIds) {
+                                            sel.selectedIds
+                                        } else {
+                                            setOf(node.id).also {
+                                                sel.selectedIds = it
+                                                sel.editingId = null
+                                            }
+                                        }
+                                    val movingIds = movableSelectionObjectIds(history.workspace, selectedMovingIds)
+                                    if (movingIds.isEmpty()) {
+                                        sel.dragPreviews = emptyMap()
+                                        sel.alignmentGuides = AlignmentGuides()
+                                        return@preview
+                                    }
+                                    val snapResult =
+                                        when {
+                                            bypassSnapping -> {
+                                                AlignmentSnapResult(delta)
+                                            }
+
+                                            displaySettings.snapToGrid -> {
+                                                AlignmentSnapResult(
+                                                    gridSnappedSelectionDelta(
+                                                        anchorPosition = node.transform.position,
+                                                        rawDelta = delta,
+                                                        gridSize = GridSize * density,
+                                                    ),
+                                                )
+                                            }
+
+                                            else -> {
+                                                calculateAlignmentSnap(
+                                                    movingTransform = node.transform,
+                                                    otherTransforms =
+                                                        history.workspace.objects.values
+                                                            .filterIsInstance<TextNode>()
+                                                            .filter { it.id !in movingIds }
+                                                            .map { it.transform },
+                                                    rawDelta = delta,
+                                                    threshold = 8f * density / viewport.zoom,
+                                                )
+                                            }
+                                        }
+                                    sel.dragPreviews = movingIds.associateWith { snapResult.delta }
+                                    sel.alignmentGuides =
+                                        AlignmentGuides(
+                                            verticalWorldX = snapResult.verticalWorldX,
+                                            horizontalWorldY = snapResult.horizontalWorldY,
+                                        )
+                                },
+                                onDragCancel = {
+                                    sel.dragPreviews = emptyMap()
+                                    sel.alignmentGuides = AlignmentGuides()
+                                },
+                                onDragCommit = commit@{ delta, bypassSnapping ->
+                                    val movingIds =
+                                        movableSelectionObjectIds(
+                                            history.workspace,
+                                            if (node.id in sel.selectedIds) sel.selectedIds else setOf(node.id),
+                                        )
+                                    val committedDelta = sel.dragPreviews[node.id] ?: delta
+                                    sel.dragPreviews = emptyMap()
+                                    sel.alignmentGuides = AlignmentGuides()
+                                    if (movingIds.isEmpty()) {
+                                        sync.statusMessage = Strings.status.unlockGroupAndAllOf()
+                                    } else {
+                                        val appliedDelta =
+                                            if (displaySettings.snapToGrid && !bypassSnapping) {
+                                                gridSnappedSelectionDelta(
+                                                    anchorPosition = node.transform.position,
+                                                    rawDelta = committedDelta,
+                                                    gridSize = GridSize * density,
+                                                )
+                                            } else {
+                                                committedDelta
+                                            }
+                                        if (appliedDelta == Vec2.Zero) return@commit
+                                        val changes =
+                                            movingIds.mapNotNull { id ->
+                                                history.workspace.objectById(id)?.let { movingObject ->
+                                                    val before = movingObject.transform
+                                                    TransformChange(
+                                                        objectId = id,
+                                                        expectedVersion = movingObject.version,
+                                                        before = before,
+                                                        after = before.copy(position = before.position + appliedDelta),
+                                                    )
+                                                }
+                                            }
+                                        val transformOperation =
+                                            TransformObjectsOperation(
+                                                operationId = "move-${node.id.value}-${history.workspace.version}",
+                                                changes = changes,
+                                            )
+                                        val reparentNodes =
+                                            sel.selectedIds
+                                                .mapNotNull { id -> history.workspace.objectById(id) as? TextNode }
+                                                .takeIf { selectedNodes ->
+                                                    selectedNodes.isNotEmpty() &&
+                                                        selectedNodes.size == sel.selectedIds.size &&
+                                                        movingIds == sel.selectedIds
+                                                }
+                                        val nextParentId =
+                                            reparentNodes?.let { selectedNodes ->
+                                                groupDropTargetId(
+                                                    groups =
+                                                        history.workspace.objects.values
+                                                            .filterIsInstance<GroupFrame>(),
+                                                    movingTransforms =
+                                                        selectedNodes.map { selectedNode ->
+                                                            selectedNode.transform.copy(
+                                                                position = selectedNode.transform.position + appliedDelta,
+                                                            )
+                                                        },
+                                                )
+                                            }
+                                        val parentChanges =
+                                            reparentNodes.orEmpty().mapNotNull { selectedNode ->
+                                                if (selectedNode.parentId == nextParentId) {
+                                                    null
+                                                } else {
+                                                    ParentChange(
+                                                        objectId = selectedNode.id,
+                                                        expectedVersion = selectedNode.version + 1,
+                                                        before = selectedNode.parentId,
+                                                        after = nextParentId,
+                                                    )
+                                                }
+                                            }
+                                        if (parentChanges.isNotEmpty()) {
+                                            dispatchOperation(
+                                                TransactionOperation(
+                                                    operationId = "move-reparent-${node.id.value}-${history.workspace.version}",
+                                                    operations =
+                                                        listOf(
+                                                            transformOperation,
+                                                            ReparentObjectsOperation(
+                                                                operationId = "reparent-after-move-${node.id.value}",
+                                                                changes = parentChanges,
+                                                            ),
+                                                        ),
+                                                ),
+                                            )
+                                        } else {
+                                            dispatchOperation(transformOperation)
+                                        }
+                                    }
+                                },
+                                onTextCommit = { text ->
+                                    if (sel.pendingNewNode?.id == node.id) {
+                                        val committedNode = commitNewNodeDraft(node, text)
+                                        if (committedNode == null) {
+                                            sel.pendingNewNode = null
+                                            sel.editingId = null
+                                            sel.selectedIds = emptySet()
+                                            sync.statusMessage =
+                                                if (sync.submissionQueue.isEmpty) {
+                                                    Strings.status.draftDiscardedAllChangesSaved()
+                                                } else {
+                                                    Strings.status.draftDiscardedSavingChanges(sync.submissionQueue.size)
+                                                }
+                                        } else {
+                                            sel.pendingNewNode = committedNode
+                                            dispatchOperation(CreateObjectsOperation("create-${node.id.value}", listOf(committedNode)),
+                                                onSaved = {
+                                                    sel.pendingNewNode = null
+                                                    sel.editingId = null
+                                                    sel.selectedIds = setOf(node.id)
+                                                },
+                                                onFailed = { sel.editingId = node.id })
+                                        }
+                                    } else if (text != node.text) {
+                                        dispatchOperation(
+                                            EditTextOperation(
+                                                operationId = "edit-${node.id.value}-${history.workspace.version}",
+                                                changes = listOf(TextChange(node.id, node.version, node.text,
+                                                    text.ifBlank { Strings.content.untitledThought() })),
+                                            ),
+                                            onSaved = { sel.editingId = null },
+                                            onFailed = { sel.editingId = node.id },
+                                        )
+                                    } else {
                                         sel.editingId = null
                                     }
-                                }
-                            val movingIds = movableSelectionObjectIds(history.workspace, roots)
-                            sel.dragPreviews = movingIds.associateWith { delta }
-                        },
-                        onDragCancel = { sel.dragPreviews = emptyMap() },
-                        onDragCommit = commit@{ delta ->
-                            val movingIds =
-                                movableSelectionObjectIds(
-                                    history.workspace,
-                                    if (node.id in sel.selectedIds) sel.selectedIds else setOf(node.id),
-                                )
-                            val committedDelta = sel.dragPreviews[node.id] ?: delta
-                            sel.dragPreviews = emptyMap()
-                            if (movingIds.isEmpty() || committedDelta == Vec2.Zero) return@commit
-                            val changes =
-                                movingIds.mapNotNull { id ->
-                                    history.workspace.objectById(id)?.let { movingObject ->
-                                        TransformChange(
-                                            objectId = id,
-                                            expectedVersion = movingObject.version,
-                                            before = movingObject.transform,
-                                            after =
-                                                movingObject.transform.copy(
-                                                    position = movingObject.transform.position + committedDelta,
-                                                ),
-                                        )
-                                    }
-                                }
-                            dispatchOperation(
-                                TransformObjectsOperation(
-                                    operationId = "move-media-${node.id.value}-${history.workspace.version}",
-                                    changes = changes,
-                                ),
+                                    canvasFocusRequester.requestFocus()
+                                },
                             )
-                        },
-                    )
+                        }
+                        is cg.creamgod.boarderless.domain.model.ExternalMediaNode -> key(giphyReferences, layered.id) {
+                            val node = layered
+                            ExternalMediaNodeCard(node, viewport, sel.canvasSize, sel.dragPreviews[node.id] ?: Vec2.Zero, sel.transformPreviews[node.id], dialogs.externalGiphyKey.isNotBlank(),
+                                resolutions[node.reference] ?: GiphyReferenceResolution.Pending,
+                                mediaImportRuntime, reduceMotion, node.id in sel.selectedIds, !canvasInteractionBlocked, !inputBlocked,
+                                canPublish = { giphyScopeCurrent() &&
+                                    (history.workspace.objects[node.id] as? cg.creamgod.boarderless.domain.model.ExternalMediaNode)?.reference == node.reference &&
+                                    giphyReferences.entries.value[node.reference] == resolutions[node.reference] },
+                                onSelect = { sel.selectedRelationId = null; sel.editingId = null; sel.selectedIds = setOf(node.id) },
+                                onDragPreview = { delta ->
+                                    val movingIds = movableSelectionObjectIds(history.workspace, setOf(node.id))
+                                    sel.dragPreviews = movingIds.associateWith { delta }
+                                },
+                                onDragCancel = { sel.dragPreviews = emptyMap() },
+                                onDragCommit = commit@{ delta ->
+                                    val committedDelta = sel.dragPreviews[node.id] ?: delta
+                                    sel.dragPreviews = emptyMap()
+                                    val current = history.workspace.objectById(node.id) ?: return@commit
+                                    if (inputBlocked || current.locked || current.version != node.version || committedDelta == Vec2.Zero) return@commit
+                                    dispatchOperation(TransformObjectsOperation("move-giphy-${node.id.value}-${history.workspace.version}",
+                                        listOf(TransformChange(node.id, current.version, current.transform, current.transform.copy(position = current.transform.position + committedDelta)))))
+                                })
+                        }
+                        is MediaNode -> key("media", layered.id) {
+                            val node = layered
+                            MediaNodeCard(
+                                node = node,
+                                asset = directory.workspaceAssets[node.assetId],
+                                session = sync.session,
+                                mediaRuntime = mediaImportRuntime,
+                                reduceMotion = reduceMotion,
+                                canvasSize = sel.canvasSize,
+                                viewport = viewport,
+                                previewDelta = sel.dragPreviews[node.id] ?: Vec2.Zero,
+                                previewTransform = sel.transformPreviews[node.id],
+                                selected = node.id in sel.selectedIds,
+                                interactionEnabled = !canvasInteractionBlocked,
+                                mutationEnabled = !inputBlocked,
+                                selectionOnly = compactLayout && sel.multiSelectionMode,
+                                onSelect = { additive ->
+                                    sel.selectedRelationId = null
+                                    sel.editingId = null
+                                    sel.selectedIds =
+                                        hierarchyAwareSelectionAfterObjectTap(
+                                            selectedIds = sel.selectedIds,
+                                            objectId = node.id,
+                                            additive = additive || (compactLayout && sel.multiSelectionMode),
+                                            objectsById = history.workspace.objects,
+                                        )
+                                },
+                                onDragPreview = { delta ->
+                                    val roots =
+                                        if (node.id in sel.selectedIds) {
+                                            sel.selectedIds
+                                        } else {
+                                            setOf(node.id).also {
+                                                sel.selectedIds = it
+                                                sel.editingId = null
+                                            }
+                                        }
+                                    val movingIds = movableSelectionObjectIds(history.workspace, roots)
+                                    sel.dragPreviews = movingIds.associateWith { delta }
+                                },
+                                onDragCancel = { sel.dragPreviews = emptyMap() },
+                                onDragCommit = commit@{ delta ->
+                                    val movingIds =
+                                        movableSelectionObjectIds(
+                                            history.workspace,
+                                            if (node.id in sel.selectedIds) sel.selectedIds else setOf(node.id),
+                                        )
+                                    val committedDelta = sel.dragPreviews[node.id] ?: delta
+                                    sel.dragPreviews = emptyMap()
+                                    if (movingIds.isEmpty() || committedDelta == Vec2.Zero) return@commit
+                                    val changes =
+                                        movingIds.mapNotNull { id ->
+                                            history.workspace.objectById(id)?.let { movingObject ->
+                                                TransformChange(
+                                                    objectId = id,
+                                                    expectedVersion = movingObject.version,
+                                                    before = movingObject.transform,
+                                                    after =
+                                                        movingObject.transform.copy(
+                                                            position = movingObject.transform.position + committedDelta,
+                                                        ),
+                                                )
+                                            }
+                                        }
+                                    dispatchOperation(
+                                        TransformObjectsOperation(
+                                            operationId = "move-media-${node.id.value}-${history.workspace.version}",
+                                            changes = changes,
+                                        ),
+                                    )
+                                },
+                            )
+                        }
+                        else -> Unit
+                    }
                 }
 
             AlignmentGuideCanvas(sel.alignmentGuides, viewport, density)
@@ -9868,6 +9881,24 @@ fun WorkspaceScreen(
     }
     } // CompositionLocalProvider(LocalGlassHazeState)
 }
+
+/**
+ * Draw order of canvas nodes: by zIndex, whatever the node type. Nodes sharing a zIndex keep the
+ * order the old per-type passes drew them in: text, then GIPHY, then media.
+ */
+internal fun canvasNodeDrawOrder(nodes: Collection<CanvasObject>): List<CanvasObject> =
+    nodes.sortedWith(
+        compareBy(
+            { it.zIndex },
+            {
+                when (it) {
+                    is TextNode -> 0
+                    is cg.creamgod.boarderless.domain.model.ExternalMediaNode -> 1
+                    else -> 2
+                }
+            },
+        ),
+    )
 
 @Composable
 private fun CompactBottomSheetHeader(
