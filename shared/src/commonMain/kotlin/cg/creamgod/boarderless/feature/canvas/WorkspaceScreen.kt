@@ -46,6 +46,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -1114,6 +1115,221 @@ private fun builtInComponents(density: Float): List<BuiltInComponent> {
 
 
 
+/** Which panels, sheets and menus of the workspace are open. */
+@Stable
+private class WorkspacePanelState {
+    var showCanvasGridStyle by mutableStateOf(false)
+    var showWorkspaceSwitcher by mutableStateOf(false)
+    var showCanvasBackgroundPicker by mutableStateOf(false)
+    var showSchemeLibrary by mutableStateOf(false)
+    var showComponentLibrary by mutableStateOf(false)
+    var showLayersPanel by mutableStateOf(false)
+    var showHistoryPanel by mutableStateOf(false)
+    var showMembersPanel by mutableStateOf(false)
+    var showCompactMenu by mutableStateOf(false)
+    var compactInspectorExpanded by mutableStateOf(false)
+    var showCommandPalette by mutableStateOf(false)
+    var showPreferences by mutableStateOf(false)
+    var commandPaletteQuery by mutableStateOf("")
+}
+
+/** Canvas selection, editing focus and in-flight gesture previews. */
+@Stable
+private class WorkspaceSelectionState {
+    var areaSelectionMode by mutableStateOf(false)
+    var multiSelectionMode by mutableStateOf(false)
+    var canvasSize by mutableStateOf(IntSize.Zero)
+    var selectedIds by mutableStateOf<Set<CanvasObjectId>>(emptySet())
+    var selectedRelationId by mutableStateOf<RelationId?>(null)
+    var inspectorTextEditing by mutableStateOf(false)
+    var workspaceFormEditing by mutableStateOf(false)
+    var componentLibraryFocused by mutableStateOf(false)
+    var giphyTextEditing by mutableStateOf(false)
+    var editingId by mutableStateOf<CanvasObjectId?>(null)
+    var pendingNewNode by mutableStateOf<TextNode?>(null)
+    var dragPreviews by mutableStateOf<Map<CanvasObjectId, Vec2>>(emptyMap())
+    var transformPreviews by mutableStateOf<Map<CanvasObjectId, CanvasTransform>>(emptyMap())
+    var connectionDragPreview by mutableStateOf<ConnectionDragPreview?>(null)
+    var marquee by mutableStateOf<Marquee?>(null)
+    var alignmentGuides by mutableStateOf(AlignmentGuides())
+    var nextNodeNumber by mutableStateOf(1)
+    var libraryDragPreview by mutableStateOf<LibraryDragPreview?>(null)
+}
+
+/** User preferences loaded from the preference stores and edited in place. */
+@Stable
+private class WorkspacePreferenceState(
+    uiPreferences: UiPreferences,
+    libraryPreferences: cg.creamgod.boarderless.data.persistence.ComponentLibraryPreferences,
+    commandPalettePreferences: CommandPalettePreferences,
+    keyboardShortcutPreferences: KeyboardShortcutPreferences,
+) {
+    var keyboardShortcuts by mutableStateOf(KeyboardShortcutAction.entries.associateWith(keyboardShortcutPreferences::get))
+    var recentCommandPaletteEntryIds by mutableStateOf(commandPalettePreferences.recentEntryIds())
+    var libraryFavorites by mutableStateOf(libraryPreferences.favorites())
+    var libraryRecent by mutableStateOf(libraryPreferences.recent())
+    var libraryCategory by mutableStateOf(ComponentLibraryCategory.fromToken(runCatching { libraryPreferences.selectedCategory() }.getOrDefault("all")))
+    var libraryCategoriesExpanded by mutableStateOf(runCatching { libraryPreferences.categoriesExpanded() }.getOrDefault(true))
+    var scrollZoomSensitivity by mutableStateOf(uiPreferences.scrollZoomSensitivity)
+    var canvasPanSensitivity by mutableStateOf(uiPreferences.canvasPanSensitivity)
+    var defaultNodeTextPlacement by mutableStateOf(uiPreferences.defaultNodeTextPlacement)
+    var defaultCanvasBackground by mutableStateOf(uiPreferences.defaultCanvasBackground)
+    var defaultCanvasGridStyle by mutableStateOf(uiPreferences.defaultCanvasGridStyle)
+    var defaultNodeShape by mutableStateOf(uiPreferences.defaultNodeShape)
+    var defaultNodeLayout by mutableStateOf(uiPreferences.defaultNodeLayout)
+    var exportMaxDimension by mutableStateOf(uiPreferences.exportMaxDimension)
+    var exportMaxPixels by mutableStateOf(uiPreferences.exportMaxPixels)
+    var colorPickerModel by mutableStateOf(uiPreferences.colorPickerModel)
+    var collapsedInspectorSections by mutableStateOf(uiPreferences.collapsedInspectorSections)
+    var collapsedPanelSections by mutableStateOf(uiPreferences.collapsedPanelSections)
+}
+
+/** Backend session, submission, realtime/presence connection and pending-recovery state. */
+@Stable
+private class WorkspaceSyncState {
+    var session by mutableStateOf<WorkspaceSession?>(null)
+    var submissionQueue by mutableStateOf(WorkspaceSubmissionQueue())
+    var syncInProgress by mutableStateOf(false)
+    var draftPublicationBusy by mutableStateOf(false)
+    var connectionFailed by mutableStateOf(false)
+    var presenceState by mutableStateOf(WorkspacePresenceState())
+    var realtimeOwner by mutableStateOf<BackendRealtimeOwner?>(null)
+    var realtimeStatus by mutableStateOf(BackendRealtimeStatus.Idle)
+    var realtimeDiagnostic by mutableStateOf<String?>(null)
+    var realtimeStarting by mutableStateOf(false)
+    var realtimeStartJob by mutableStateOf<kotlinx.coroutines.Job?>(null)
+    var pendingRecovery by mutableStateOf<PendingWorkspaceChange?>(null)
+    var pendingReceiptStatus by mutableStateOf<PendingReceiptStatus?>(null)
+    var pendingReceiptMessage by mutableStateOf<String?>(null)
+    var pendingDraftRecovery by mutableStateOf<PendingWorkspaceDraft?>(null)
+    var pendingRecoveryChecking by mutableStateOf(false)
+    var pendingRecoveryBusy by mutableStateOf(false)
+    var pendingRecoveryDismissArmed by mutableStateOf(false)
+    var pendingRecoveryRevision by mutableStateOf(0)
+    var connectionAttempt by mutableStateOf(0)
+    var statusMessage by mutableStateOf(Strings.status.connectingToWorkspace())
+}
+
+/** Workspace list, rename/delete drafts, members, assets and activity feed. */
+@Stable
+private class WorkspaceDirectoryState {
+    var workspaceSummaries by mutableStateOf<List<WorkspaceSummary>>(emptyList())
+    var workspaceNameDraft by mutableStateOf(Strings.content.newThinkingSpace())
+    var workspaceRenameDraft by mutableStateOf("")
+    var workspaceDeleteArmed by mutableStateOf(false)
+    var workspaceSwitchInProgress by mutableStateOf(false)
+    var workspaceMembers by mutableStateOf<List<WorkspaceMember>>(emptyList())
+    var workspaceAssets by mutableStateOf<Map<String, WorkspaceAsset>>(emptyMap())
+    var workspaceAssetsLoading by mutableStateOf(false)
+    var workspaceAssetsUnavailable by mutableStateOf(false)
+    var workspaceAssetsRefreshAttempt by mutableStateOf(0)
+    var workspaceAssetsLoadEpoch by mutableStateOf(0L)
+    var membersLoading by mutableStateOf(false)
+    var membersError by mutableStateOf<String?>(null)
+    var membersRefreshAttempt by mutableStateOf(0)
+    var memberUserIdDraft by mutableStateOf("")
+    var memberRoleDraft by mutableStateOf(WorkspaceMemberRole.Editor)
+    var memberRemoveArmed by mutableStateOf<String?>(null)
+    var memberMutationInProgress by mutableStateOf(false)
+    var recentWorkspaceActivity by mutableStateOf<List<WorkspaceActivity>>(emptyList())
+    var activityLoading by mutableStateOf(false)
+    var activityError by mutableStateOf<String?>(null)
+    var activityRefreshAttempt by mutableStateOf(0)
+}
+
+/** Media import progress and the drafts/previews of the color, background and grid dialogs. */
+@Stable
+private class WorkspaceDialogState(initialGiphyKey: String) {
+    var mediaImportBusy by mutableStateOf(false)
+    var mediaImportJob by mutableStateOf<Job?>(null)
+    var mediaImportLabel by mutableStateOf("")
+    var mediaRecoveryRevision by mutableStateOf(0)
+    var canvasGridPreview by mutableStateOf<cg.creamgod.boarderless.domain.model.CanvasGridStyle?>(null)
+    var canvasGridScope by mutableStateOf<CanvasStyleDraft?>(null)
+    // The nodes the open color picker edits, and the token it is previewing on them.
+    var colorPickerTargets by mutableStateOf<Set<CanvasObjectId>?>(null)
+    var colorPickerInitialToken by mutableStateOf("paper")
+    var colorPreviewToken by mutableStateOf<String?>(null)
+    var canvasBackgroundPreview by mutableStateOf<String?>(null)
+    var canvasBackgroundDraft by mutableStateOf<CanvasStyleDraft?>(null)
+    var canvasBackgroundApply by mutableStateOf<cg.creamgod.boarderless.domain.history.UpdateCanvasStyleOperation?>(null)
+    var canvasBackgroundProblem by mutableStateOf<String?>(null)
+    var externalGiphyKey by mutableStateOf(initialGiphyKey)
+    var giphyRetryAction by mutableStateOf<((cg.creamgod.boarderless.domain.media.ExternalMediaReference) -> Unit)?>(null)
+}
+
+/** Saved quick schemes and their load/import bookkeeping; recreated per scheme store. */
+@Stable
+private class WorkspaceSchemeLibraryState {
+    var schemesUnavailable by mutableStateOf(false)
+    var schemes by mutableStateOf<List<QuickScheme>>(emptyList())
+    var recoverableSchemeImports by mutableStateOf<List<cg.creamgod.boarderless.data.persistence.QuickSchemeSaveIntent>>(emptyList())
+    var schemeLibraryJob by mutableStateOf<Job?>(null)
+    var schemeLibraryEpoch by mutableStateOf(0L)
+    var schemesBusy by mutableStateOf(true)
+}
+
+/** Scheme picker selection, name draft and the in-flight scheme import. */
+@Stable
+private class WorkspaceSchemeDraftState(initialSchemes: List<QuickScheme>) {
+    var schemeImportJob by mutableStateOf<Job?>(null)
+    var incomingSchemeRequestId by mutableStateOf<String?>(null)
+    var selectedSchemeId by mutableStateOf<Int?>(initialSchemes.lastOrNull()?.id)
+    var schemeNameDraft by mutableStateOf(initialSchemes.lastOrNull()?.name.orEmpty())
+}
+
+/** Dialog, draft-review and modal state recreated together whenever the draft-review scope (account, client, workspace, connection) changes. */
+@Stable
+private class WorkspaceReviewScopeState {
+    var showLocalSync by mutableStateOf(false)
+    var stoppedRecovery by mutableStateOf<List<cg.creamgod.boarderless.data.StoppedWorkspaceChange>>(emptyList())
+    var stoppedRecoveryUnavailable by mutableStateOf(false)
+    var showStoppedRecovery by mutableStateOf(false)
+    var stoppedRecoveryRevision by mutableStateOf(0)
+    var pendingFenceTransaction by mutableStateOf<String?>(null)
+    var pendingFenceUncertain by mutableStateOf<String?>(null)
+    var draftReview by mutableStateOf<WorkspaceDraftReview?>(null)
+    var draftReviewOwner by mutableStateOf<WorkspaceSession?>(null)
+    var draftReviewMessage by mutableStateOf<String?>(null)
+    var showOriginalSubmissionReview by mutableStateOf(false)
+    var schemeTransferBusy by mutableStateOf(false)
+    var incomingScheme by mutableStateOf<cg.creamgod.boarderless.data.persistence.QuickScheme?>(null)
+    var incomingSchemeConfirmed by mutableStateOf(false)
+    var relationGeometryDrag by mutableStateOf<RelationGeometryGesture?>(null)
+    var selectedRelationLabelTarget by mutableStateOf<RelationLabelDragTarget?>(null)
+    var showSchemeBundleImport by mutableStateOf(false)
+    var exportSchemeBundle by mutableStateOf<cg.creamgod.boarderless.data.persistence.QuickScheme?>(null)
+    var showDraftImport by mutableStateOf(false)
+    var pendingClipboardPaste by mutableStateOf<ClipboardPasteDraft?>(null)
+    var showSequenceCreation by mutableStateOf(false)
+    var sequenceEditTarget by mutableStateOf<CanvasObjectId?>(null)
+    var brushMode by mutableStateOf(false)
+    var showCanvasExport by mutableStateOf(false)
+    var showPenDraft by mutableStateOf(false)
+    var showAiUnderstanding by mutableStateOf(false)
+    var showAiDiagram by mutableStateOf(false)
+    var showCloudSchemes by mutableStateOf(false)
+    var showLegacySchemeImport by mutableStateOf(false)
+    var showMigrationPreview by mutableStateOf(false)
+    var relationInsertion by mutableStateOf<RelationInsertionDraft?>(null)
+    var relationInsertionOwner by mutableStateOf<WorkspaceSession?>(null)
+}
+
+/** A prepared (not yet placed) media import; recreated per repository. */
+@Stable
+private class WorkspacePreparedMediaState {
+    var preparedMediaController by mutableStateOf<cg.creamgod.boarderless.data.PreparedMediaImportController?>(null)
+    var pendingPreparedAsset by mutableStateOf<WorkspaceAsset?>(null)
+}
+
+/** Presence-sharing consent and samples; never survive an account, room, reconnect or background transition. */
+@Stable
+private class WorkspacePresenceShareState {
+    var sharePresence by mutableStateOf(false)
+    var presencePublisherReady by mutableStateOf(false)
+    var presenceScreenCursor by mutableStateOf<Vec2?>(null)
+}
+
 @Composable
 fun WorkspaceScreen(
     workspaceRepository: cg.creamgod.boarderless.data.CanvasWorkspaceRepository? = null,
@@ -1166,16 +1382,10 @@ fun WorkspaceScreen(
     DisposableEffect(assetGateway) {
         onDispose { assetGateway?.close() }
     }
-    var mediaImportBusy by remember { mutableStateOf(false) }
-    var mediaImportJob by remember { mutableStateOf<Job?>(null) }
-    var mediaImportLabel by remember { mutableStateOf("") }
-    var preparedMediaController by remember(repository) {
-        mutableStateOf<cg.creamgod.boarderless.data.PreparedMediaImportController?>(null)
-    }
-    var pendingPreparedAsset by remember(repository) { mutableStateOf<WorkspaceAsset?>(null) }
+    val dialogs = remember { WorkspaceDialogState(mediaImportRuntime.giphyApiKey.orEmpty()) }
+    val preparedMedia = remember(repository) { WorkspacePreparedMediaState() }
     val canvasPreferences = remember { CanvasPreferences() }
     val commandPalettePreferences = remember { CommandPalettePreferences() }
-    var recentCommandPaletteEntryIds by remember { mutableStateOf(commandPalettePreferences.recentEntryIds()) }
     val quickSchemeStore = remember(repository, quickSchemeRepository, awaitedQuickSchemeRepository) { awaitedQuickSchemeRepository ?: (quickSchemeRepository ?: repository.quickSchemeRepository ?: QuickSchemeStore()).awaited() }
     val legacySchemeReader = legacyQuickSchemeReader ?: repository.legacyQuickSchemeReader
     val libraryPreferences =
@@ -1183,19 +1393,12 @@ fun WorkspaceScreen(
             cg.creamgod.boarderless.data.persistence
                 .ComponentLibraryPreferences()
         }
-    var libraryFavorites by remember { mutableStateOf(libraryPreferences.favorites()) }
-    var libraryRecent by remember { mutableStateOf(libraryPreferences.recent()) }
-    var libraryCategory by remember {
-        mutableStateOf(ComponentLibraryCategory.fromToken(runCatching { libraryPreferences.selectedCategory() }.getOrDefault("all")))
-    }
-    var libraryCategoriesExpanded by remember { mutableStateOf(runCatching { libraryPreferences.categoriesExpanded() }.getOrDefault(true)) }
     val mediaRecoveryStore =
         remember {
             cg.creamgod.boarderless.data.persistence
                 .MediaRecoveryStore()
         }
     val mediaRecoveryWriteMutex = remember { kotlinx.coroutines.sync.Mutex() }
-    var mediaRecoveryRevision by remember { mutableStateOf(0) }
     DisposableEffect(repository) {
         onDispose {
             var failed = false
@@ -1221,37 +1424,22 @@ fun WorkspaceScreen(
     }
     var displaySettings by remember { mutableStateOf(CanvasDisplaySettings()) }
     val canvasBackgroundToken = if (repository.supportsCanvasStyle) history.workspace.canvasStyle.backgroundToken else displaySettings.backgroundToken
-    var canvasGridPreview by remember { mutableStateOf<cg.creamgod.boarderless.domain.model.CanvasGridStyle?>(null) }
-    var showCanvasGridStyle by remember { mutableStateOf(false) }
-    var canvasGridScope by remember { mutableStateOf<CanvasStyleDraft?>(null) }
+    val panels = remember { WorkspacePanelState() }
     val canvasGridStyle =
-        canvasGridPreview ?: if (repository.supportsCanvasStyle) {
+        dialogs.canvasGridPreview ?: if (repository.supportsCanvasStyle) {
             history.workspace.canvasStyle.gridStyle
         } else {
             cg.creamgod.boarderless.domain.model
                 .CanvasGridStyle()
         }
-    var workspaceSummaries by remember { mutableStateOf<List<WorkspaceSummary>>(emptyList()) }
-    var showWorkspaceSwitcher by remember { mutableStateOf(false) }
-    var workspaceNameDraft by remember { mutableStateOf(Strings.content.newThinkingSpace()) }
-    var workspaceRenameDraft by remember { mutableStateOf("") }
-    var workspaceDeleteArmed by remember { mutableStateOf(false) }
-    var workspaceSwitchInProgress by remember { mutableStateOf(false) }
-    var areaSelectionMode by remember { mutableStateOf(false) }
-    var multiSelectionMode by remember { mutableStateOf(false) }
-    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
-    var selectedIds by remember { mutableStateOf<Set<CanvasObjectId>>(emptySet()) }
-    var selectedRelationId by remember { mutableStateOf<RelationId?>(null) }
-    var inspectorTextEditing by remember { mutableStateOf(false) }
+    val directory = remember { WorkspaceDirectoryState() }
+    val sel = remember { WorkspaceSelectionState() }
     val uiPreferences = remember { UiPreferences() }
-    var scrollZoomSensitivity by remember { mutableStateOf(uiPreferences.scrollZoomSensitivity) }
-    var canvasPanSensitivity by remember { mutableStateOf(uiPreferences.canvasPanSensitivity) }
     val keyboardShortcutPreferences = remember { KeyboardShortcutPreferences() }
-    var keyboardShortcuts by remember {
-        mutableStateOf(KeyboardShortcutAction.entries.associateWith(keyboardShortcutPreferences::get))
-    }
+    val prefs =
+        remember { WorkspacePreferenceState(uiPreferences, libraryPreferences, commandPalettePreferences, keyboardShortcutPreferences) }
     fun shortcutMatches(action: KeyboardShortcutAction, event: androidx.compose.ui.input.key.KeyEvent): Boolean {
-        val shortcut = keyboardShortcuts[action] ?: return false
+        val shortcut = prefs.keyboardShortcuts[action] ?: return false
         val commandPressed = event.isMetaPressed || event.isCtrlPressed
         val keyMatches = event.key.keyCode == shortcut.keyCode ||
             (action == KeyboardShortcutAction.Delete &&
@@ -1259,136 +1447,47 @@ fun WorkspaceScreen(
         return keyMatches &&
             commandPressed == shortcut.command && event.isShiftPressed == shortcut.shift && event.isAltPressed == shortcut.alt
     }
-    var defaultNodeTextPlacement by remember { mutableStateOf(uiPreferences.defaultNodeTextPlacement) }
-    var defaultCanvasBackground by remember { mutableStateOf(uiPreferences.defaultCanvasBackground) }
-    var defaultCanvasGridStyle by remember { mutableStateOf(uiPreferences.defaultCanvasGridStyle) }
-    var defaultNodeShape by remember { mutableStateOf(uiPreferences.defaultNodeShape) }
-    var defaultNodeLayout by remember { mutableStateOf(uiPreferences.defaultNodeLayout) }
-    var exportMaxDimension by remember { mutableStateOf(uiPreferences.exportMaxDimension) }
-    var exportMaxPixels by remember { mutableStateOf(uiPreferences.exportMaxPixels) }
-    val configuredCanvasExportRuntime = remember(canvasExportRuntime, exportMaxDimension, exportMaxPixels) {
-        canvasExportRuntime.withSafetyLimits(exportMaxDimension, exportMaxPixels)
+    val configuredCanvasExportRuntime = remember(canvasExportRuntime, prefs.exportMaxDimension, prefs.exportMaxPixels) {
+        canvasExportRuntime.withSafetyLimits(prefs.exportMaxDimension, prefs.exportMaxPixels)
     }
-    var colorPickerModel by remember { mutableStateOf(uiPreferences.colorPickerModel) }
-    var collapsedInspectorSections by remember {
-        mutableStateOf(uiPreferences.collapsedInspectorSections)
-    }
-    var collapsedPanelSections by remember {
-        mutableStateOf(uiPreferences.collapsedPanelSections)
-    }
-    // The nodes the open color picker edits, and the token it is previewing on them.
-    var colorPickerTargets by remember { mutableStateOf<Set<CanvasObjectId>?>(null) }
-    var colorPickerInitialToken by remember { mutableStateOf("paper") }
-    var colorPreviewToken by remember { mutableStateOf<String?>(null) }
-    var showCanvasBackgroundPicker by remember { mutableStateOf(false) }
-    var canvasBackgroundPreview by remember { mutableStateOf<String?>(null) }
-    var canvasBackgroundDraft by remember { mutableStateOf<CanvasStyleDraft?>(null) }
-    var canvasBackgroundApply by remember { mutableStateOf<cg.creamgod.boarderless.domain.history.UpdateCanvasStyleOperation?>(null) }
-    var canvasBackgroundProblem by remember { mutableStateOf<String?>(null) }
-    var workspaceFormEditing by remember { mutableStateOf(false) }
-    var componentLibraryFocused by remember { mutableStateOf(false) }
-    var giphyTextEditing by remember { mutableStateOf(false) }
-    var externalGiphyKey by remember { mutableStateOf(mediaImportRuntime.giphyApiKey.orEmpty()) }
     LaunchedEffect(mediaImportRuntime) {
-        if (externalGiphyKey.isBlank()) {
+        if (dialogs.externalGiphyKey.isBlank()) {
             val stored = runCatching { mediaImportRuntime.giphyKeyStore?.load() }.getOrNull()
-            if (!stored.isNullOrBlank() && externalGiphyKey.isBlank()) externalGiphyKey = stored
+            if (!stored.isNullOrBlank() && dialogs.externalGiphyKey.isBlank()) dialogs.externalGiphyKey = stored
         }
     }
-    var giphyRetryAction by remember { mutableStateOf<((cg.creamgod.boarderless.domain.media.ExternalMediaReference) -> Unit)?>(null) }
-    var editingId by remember { mutableStateOf<CanvasObjectId?>(null) }
-    var pendingNewNode by remember { mutableStateOf<TextNode?>(null) }
-    var dragPreviews by remember { mutableStateOf<Map<CanvasObjectId, Vec2>>(emptyMap()) }
-    var transformPreviews by remember { mutableStateOf<Map<CanvasObjectId, CanvasTransform>>(emptyMap()) }
-    var connectionDragPreview by remember { mutableStateOf<ConnectionDragPreview?>(null) }
-    var marquee by remember { mutableStateOf<Marquee?>(null) }
-    var alignmentGuides by remember { mutableStateOf(AlignmentGuides()) }
-    var nextNodeNumber by remember { mutableStateOf(1) }
-    var session by remember { mutableStateOf<WorkspaceSession?>(null) }
-    LaunchedEffect(mediaImportRuntime, session?.userId, session?.workspace?.id) {
+    val sync = remember { WorkspaceSyncState() }
+    LaunchedEffect(mediaImportRuntime, sync.session?.userId, sync.session?.workspace?.id) {
         mediaImportRuntime.clearPreviewCache?.invoke()
     }
-    var submissionQueue by remember { mutableStateOf(WorkspaceSubmissionQueue()) }
-    var syncInProgress by remember { mutableStateOf(false) }
-    var draftPublicationBusy by remember { mutableStateOf(false) }
-    var connectionFailed by remember { mutableStateOf(false) }
-    var presenceState by remember { mutableStateOf(WorkspacePresenceState()) }
-    var realtimeOwner by remember { mutableStateOf<BackendRealtimeOwner?>(null) }
-    var realtimeStatus by remember { mutableStateOf(BackendRealtimeStatus.Idle) }
-    var realtimeDiagnostic by remember { mutableStateOf<String?>(null) }
-    var realtimeStarting by remember { mutableStateOf(false) }
-    var realtimeStartJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val presenceClock = remember { TimeSource.Monotonic.markNow() }
-    var pendingRecovery by remember { mutableStateOf<PendingWorkspaceChange?>(null) }
-    var pendingReceiptStatus by remember { mutableStateOf<PendingReceiptStatus?>(null) }
-    var pendingReceiptMessage by remember { mutableStateOf<String?>(null) }
-    var pendingDraftRecovery by remember { mutableStateOf<PendingWorkspaceDraft?>(null) }
-    val draftReviewScopeId = remember(session?.userId, session?.clientId, session?.workspace?.id, connectionFailed) { randomUuid() }
+    val draftReviewScopeId = remember(sync.session?.userId, sync.session?.clientId, sync.session?.workspace?.id, sync.connectionFailed) { randomUuid() }
     val latestDraftReviewScopeId by rememberUpdatedState(draftReviewScopeId)
-    var showLocalSync by remember(draftReviewScopeId) { mutableStateOf(false) }
-    val scopedModalFlags = remember(draftReviewScopeId) { WorkspaceScopedModalFlags() }
-    var stoppedRecovery by remember(draftReviewScopeId) {
-        mutableStateOf<List<cg.creamgod.boarderless.data.StoppedWorkspaceChange>>(emptyList())
-    }
-    var stoppedRecoveryUnavailable by scopedModalFlags.stoppedRecoveryUnavailable
-    var showStoppedRecovery by scopedModalFlags.showStoppedRecovery
-    var stoppedRecoveryRevision by remember(draftReviewScopeId) { mutableStateOf(0) }
-    var pendingFenceTransaction by remember(draftReviewScopeId) { mutableStateOf<String?>(null) }
-    var pendingFenceUncertain by remember(draftReviewScopeId) { mutableStateOf<String?>(null) }
-    var draftReview by remember(draftReviewScopeId) { mutableStateOf<WorkspaceDraftReview?>(null) }
-    var draftReviewOwner by remember(draftReviewScopeId) { mutableStateOf<WorkspaceSession?>(null) }
-    var draftReviewMessage by remember(draftReviewScopeId) { mutableStateOf<String?>(null) }
-    var showOriginalSubmissionReview by remember(draftReviewScopeId) { mutableStateOf(false) }
-    var schemeTransferBusy by scopedModalFlags.schemeTransferBusy
-    var incomingScheme by remember(draftReviewScopeId) { mutableStateOf<cg.creamgod.boarderless.data.persistence.QuickScheme?>(null) }
-    var incomingSchemeConfirmed by scopedModalFlags.incomingSchemeConfirmed
-    var relationGeometryDrag by remember(draftReviewScopeId) { mutableStateOf<RelationGeometryGesture?>(null) }
-    var selectedRelationLabelTarget by remember(draftReviewScopeId) { mutableStateOf<RelationLabelDragTarget?>(null) }
-    var showSchemeBundleImport by scopedModalFlags.showSchemeBundleImport
-    var exportSchemeBundle by scopedModalFlags.exportSchemeBundle
-    var showDraftImport by scopedModalFlags.showDraftImport
-    var pendingClipboardPaste by scopedModalFlags.pendingClipboardPaste
-    var showSequenceCreation by scopedModalFlags.showSequenceCreation
-    var sequenceEditTarget by remember(draftReviewScopeId) { mutableStateOf<CanvasObjectId?>(null) }
-    var brushMode by scopedModalFlags.brushMode
+    val scoped = remember(draftReviewScopeId) { WorkspaceReviewScopeState() }
     val brushUi = rememberCanvasBrushState(draftReviewScopeId)
-    var showCanvasExport by scopedModalFlags.showCanvasExport
-    var showPenDraft by scopedModalFlags.showPenDraft
-    var showAiUnderstanding by scopedModalFlags.showAiUnderstanding
-    var showAiDiagram by scopedModalFlags.showAiDiagram
-    var showCloudSchemes by remember(draftReviewScopeId) { mutableStateOf(false) }
-    var showLegacySchemeImport by remember(draftReviewScopeId) { mutableStateOf(false) }
-    var showMigrationPreview by remember(draftReviewScopeId) { mutableStateOf(false) }
-    var relationInsertion by remember(draftReviewScopeId) { mutableStateOf<RelationInsertionDraft?>(null) }
-    var relationInsertionOwner by remember(draftReviewScopeId) { mutableStateOf<WorkspaceSession?>(null) }
-    LaunchedEffect(showPenDraft, showSequenceCreation, brushMode, session?.canEditContent) {
-        if (session?.canEditContent != true) {
-            showPenDraft = false
-            showSequenceCreation = false
-            brushMode = false
+    LaunchedEffect(scoped.showPenDraft, scoped.showSequenceCreation, scoped.brushMode, sync.session?.canEditContent) {
+        if (sync.session?.canEditContent != true) {
+            scoped.showPenDraft = false
+            scoped.showSequenceCreation = false
+            scoped.brushMode = false
         }
     }
-    var pendingRecoveryChecking by remember { mutableStateOf(false) }
-    var pendingRecoveryBusy by remember { mutableStateOf(false) }
-    var pendingRecoveryDismissArmed by remember { mutableStateOf(false) }
-    var pendingRecoveryRevision by remember { mutableStateOf(0) }
-    var connectionAttempt by remember { mutableStateOf(0) }
     val presenceSubscriptionId =
         remember(
             repository,
-            session?.userId,
-            session?.clientId,
-            session?.workspace?.id,
-            session?.role,
-            connectionAttempt,
-            connectionFailed,
+            sync.session?.userId,
+            sync.session?.clientId,
+            sync.session?.workspace?.id,
+            sync.session?.role,
+            sync.connectionAttempt,
+            sync.connectionFailed,
         ) { randomUuid() }
     // Gate synchronously in composition, before cancellation/reset effects run for a new owner.
     val visiblePresence =
-        if (connectionFailed || (realtimeOwner != null && realtimeStatus != BackendRealtimeStatus.Live)) {
+        if (sync.connectionFailed || (sync.realtimeOwner != null && sync.realtimeStatus != BackendRealtimeStatus.Live)) {
             WorkspacePresenceState()
         } else {
-            presenceState.visibleFor(session, presenceSubscriptionId, presenceClock.elapsedNow().inWholeMilliseconds)
+            sync.presenceState.visibleFor(sync.session, presenceSubscriptionId, presenceClock.elapsedNow().inWholeMilliseconds)
         }
     val presenceActivityFlow =
         remember(mediaImportRuntime) {
@@ -1404,119 +1503,78 @@ fun WorkspaceScreen(
             presenceActivity.epoch,
         ) { randomUuid() }
     // Consent and samples do not survive account, room, reconnect or background transitions.
-    var sharePresence by remember(presencePublicationOwnerId) { mutableStateOf(false) }
-    var presencePublisherReady by remember(presencePublicationOwnerId) { mutableStateOf(false) }
-    var presenceScreenCursor by remember(presencePublicationOwnerId) { mutableStateOf<Vec2?>(null) }
-    var statusMessage by remember { mutableStateOf(Strings.status.connectingToWorkspace()) }
-    var schemesUnavailable by remember(quickSchemeStore) { mutableStateOf(false) }
-    var schemes by remember(quickSchemeStore) { mutableStateOf<List<QuickScheme>>(emptyList()) }
-    var schemeImportJob by remember { mutableStateOf<Job?>(null) }
-    var incomingSchemeRequestId by remember { mutableStateOf<String?>(null) }
-    var recoverableSchemeImports by remember(quickSchemeStore) {
-        mutableStateOf<List<cg.creamgod.boarderless.data.persistence.QuickSchemeSaveIntent>>(emptyList())
-    }
-    var schemeLibraryJob by remember(quickSchemeStore) { mutableStateOf<Job?>(null) }
-    var schemeLibraryEpoch by remember(quickSchemeStore) { mutableStateOf(0L) }
-    var schemesBusy by remember(quickSchemeStore) { mutableStateOf(true) }
+    val presenceShare = remember(presencePublicationOwnerId) { WorkspacePresenceShareState() }
+    val schemeLibrary = remember(quickSchemeStore) { WorkspaceSchemeLibraryState() }
+    val schemeDrafts = remember { WorkspaceSchemeDraftState(schemeLibrary.schemes) }
     DisposableEffect(draftReviewScopeId, quickSchemeStore) {
-        onDispose { schemeLibraryEpoch++; schemeLibraryJob?.cancel(); schemesBusy = false }
+        onDispose { schemeLibrary.schemeLibraryEpoch++; schemeLibrary.schemeLibraryJob?.cancel(); schemeLibrary.schemesBusy = false }
     }
     LaunchedEffect(quickSchemeStore, draftReviewScopeId) {
-        val epoch = ++schemeLibraryEpoch
-        schemesBusy = true
+        val epoch = ++schemeLibrary.schemeLibraryEpoch
+        schemeLibrary.schemesBusy = true
         try {
             val loaded = quickSchemeStore.list()
-            if (epoch == schemeLibraryEpoch) { schemes = loaded; schemesUnavailable = false }
+            if (epoch == schemeLibrary.schemeLibraryEpoch) { schemeLibrary.schemes = loaded; schemeLibrary.schemesUnavailable = false }
         } catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { if (epoch == schemeLibraryEpoch) schemesUnavailable = true }
-        finally { if (epoch == schemeLibraryEpoch) schemesBusy = false }
+        catch (_: Exception) { if (epoch == schemeLibrary.schemeLibraryEpoch) schemeLibrary.schemesUnavailable = true }
+        finally { if (epoch == schemeLibrary.schemeLibraryEpoch) schemeLibrary.schemesBusy = false }
     }
-    var showSchemeLibrary by remember { mutableStateOf(false) }
-    var showComponentLibrary by remember { mutableStateOf(false) }
-    var showLayersPanel by remember { mutableStateOf(false) }
-    var showHistoryPanel by remember { mutableStateOf(false) }
-    var showMembersPanel by remember { mutableStateOf(false) }
-    var workspaceMembers by remember { mutableStateOf<List<WorkspaceMember>>(emptyList()) }
-    var workspaceAssets by remember { mutableStateOf<Map<String, WorkspaceAsset>>(emptyMap()) }
-    var workspaceAssetsLoading by remember { mutableStateOf(false) }
-    var workspaceAssetsUnavailable by remember { mutableStateOf(false) }
-    var workspaceAssetsRefreshAttempt by remember { mutableStateOf(0) }
-    var workspaceAssetsLoadEpoch by remember { mutableStateOf(0L) }
-    var membersLoading by remember { mutableStateOf(false) }
-    var membersError by remember { mutableStateOf<String?>(null) }
-    var membersRefreshAttempt by remember { mutableStateOf(0) }
-    var memberUserIdDraft by remember { mutableStateOf("") }
-    var memberRoleDraft by remember { mutableStateOf(WorkspaceMemberRole.Editor) }
-    var memberRemoveArmed by remember { mutableStateOf<String?>(null) }
-    var memberMutationInProgress by remember { mutableStateOf(false) }
-    var recentWorkspaceActivity by remember { mutableStateOf<List<WorkspaceActivity>>(emptyList()) }
-    var activityLoading by remember { mutableStateOf(false) }
-    var activityError by remember { mutableStateOf<String?>(null) }
-    var activityRefreshAttempt by remember { mutableStateOf(0) }
-    var showCompactMenu by remember { mutableStateOf(false) }
-    var compactInspectorExpanded by remember { mutableStateOf(false) }
-    var libraryDragPreview by remember { mutableStateOf<LibraryDragPreview?>(null) }
-    var showCommandPalette by remember { mutableStateOf(false) }
-    var showPreferences by remember { mutableStateOf(false) }
-    var commandPaletteQuery by remember { mutableStateOf("") }
-    var selectedSchemeId by remember { mutableStateOf<Int?>(schemes.lastOrNull()?.id) }
-    var schemeNameDraft by remember { mutableStateOf(schemes.lastOrNull()?.name.orEmpty()) }
-    val draftReviewVisible = hostStorageRecoveryBlocked || showOriginalSubmissionReview ||
-        preparedMediaController != null || schemeTransferBusy || incomingScheme != null || showStoppedRecovery || showAiUnderstanding || showAiDiagram || showCloudSchemes || showLegacySchemeImport || showMigrationPreview ||
-            relationInsertion != null || pendingClipboardPaste != null ||
-            showSequenceCreation || showCanvasGridStyle || showSchemeBundleImport || exportSchemeBundle != null ||
-            showPenDraft || showCanvasExport ||
-            showDraftImport ||
+    val draftReviewVisible = hostStorageRecoveryBlocked || scoped.showOriginalSubmissionReview ||
+        preparedMedia.preparedMediaController != null || scoped.schemeTransferBusy || scoped.incomingScheme != null || scoped.showStoppedRecovery || scoped.showAiUnderstanding || scoped.showAiDiagram || scoped.showCloudSchemes || scoped.showLegacySchemeImport || scoped.showMigrationPreview ||
+            scoped.relationInsertion != null || scoped.pendingClipboardPaste != null ||
+            scoped.showSequenceCreation || panels.showCanvasGridStyle || scoped.showSchemeBundleImport || scoped.exportSchemeBundle != null ||
+            scoped.showPenDraft || scoped.showCanvasExport ||
+            scoped.showDraftImport ||
             (
-                draftReview != null && !connectionFailed && draftReviewOwner != null &&
-                    session?.userId == draftReviewOwner?.userId && session?.clientId == draftReviewOwner?.clientId &&
-                    session?.workspace?.id == draftReviewOwner?.workspace?.id && pendingDraftRecovery?.id == draftReview?.draftId
+                scoped.draftReview != null && !sync.connectionFailed && scoped.draftReviewOwner != null &&
+                    sync.session?.userId == scoped.draftReviewOwner?.userId && sync.session?.clientId == scoped.draftReviewOwner?.clientId &&
+                    sync.session?.workspace?.id == scoped.draftReviewOwner?.workspace?.id && sync.pendingDraftRecovery?.id == scoped.draftReview?.draftId
             )
-    val latestDraftImportAllowed by rememberUpdatedState(showDraftImport && !connectionFailed && !workspaceSwitchInProgress)
+    val latestDraftImportAllowed by rememberUpdatedState(scoped.showDraftImport && !sync.connectionFailed && !directory.workspaceSwitchInProgress)
     val canvasInteractionBlocked =
-        session == null || connectionFailed || workspaceSwitchInProgress || draftPublicationBusy || draftReviewVisible ||
-            pendingRecovery != null || pendingDraftRecovery != null || pendingRecoveryChecking || pendingRecoveryBusy
+        sync.session == null || sync.connectionFailed || directory.workspaceSwitchInProgress || sync.draftPublicationBusy || draftReviewVisible ||
+            sync.pendingRecovery != null || sync.pendingDraftRecovery != null || sync.pendingRecoveryChecking || sync.pendingRecoveryBusy
     val relationMutationBarrier =
-        canvasInteractionBlocked || session?.canEditContent != true || mediaImportBusy ||
-            pendingRecovery != null || pendingDraftRecovery != null || pendingRecoveryChecking || pendingRecoveryBusy
+        canvasInteractionBlocked || sync.session?.canEditContent != true || dialogs.mediaImportBusy ||
+            sync.pendingRecovery != null || sync.pendingDraftRecovery != null || sync.pendingRecoveryChecking || sync.pendingRecoveryBusy
     val sequenceMembership = SequenceCanvasMembership(history.workspace)
     val sequenceInternalIds = sequenceMembership.internalIds
     val inputBlocked =
-        relationMutationBarrier || brushMode || relationGeometryDrag != null ||
-            (repository.awaitsDraftPublication && (syncInProgress || !submissionQueue.isEmpty)) ||
-            sequenceMembership.blocksMutation(selectedIds, selectedRelationId)
+        relationMutationBarrier || scoped.brushMode || scoped.relationGeometryDrag != null ||
+            (repository.awaitsDraftPublication && (sync.syncInProgress || !sync.submissionQueue.isEmpty)) ||
+            sequenceMembership.blocksMutation(sel.selectedIds, sel.selectedRelationId)
     val renderingRelations =
         sequenceMembership.visibleRelations(history.workspace).map { relation ->
-            val gesture = relationGeometryDrag?.takeIf { it.relation.id == relation.id && it.displacement != Vec2.Zero }
+            val gesture = scoped.relationGeometryDrag?.takeIf { it.relation.id == relation.id && it.displacement != Vec2.Zero }
             if (gesture == null) relation else relation.copy(geometry = gesture.working)
         }
-    LaunchedEffect(session, history.workspace, viewport, selectedRelationId, relationMutationBarrier) {
-        val gesture = relationGeometryDrag
+    LaunchedEffect(sync.session, history.workspace, viewport, sel.selectedRelationId, relationMutationBarrier) {
+        val gesture = scoped.relationGeometryDrag
         if (gesture != null && (
-                relationMutationBarrier || selectedRelationId != gesture.relation.id ||
-                    !gesture.matches(session, history.workspace, viewport)
+                relationMutationBarrier || sel.selectedRelationId != gesture.relation.id ||
+                    !gesture.matches(sync.session, history.workspace, viewport)
             )
         ) {
-            relationGeometryDrag = null
+            scoped.relationGeometryDrag = null
         }
     }
     val libraryComponents = remember(density, Localization.language) { builtInComponents(density) }
     // Shapes the connected backend did not announce are hidden, so they can never be inserted or staged offline.
     val visibleLibraryEntries = libraryComponents.map(BuiltInComponent::entry).filter { it.shape in repository.supportedNodeShapes }
-    val compactLayout = usesCompactCanvasLayout(canvasSize.width, canvasSize.height, density)
+    val compactLayout = usesCompactCanvasLayout(sel.canvasSize.width, sel.canvasSize.height, density)
     val inspectorWidth =
-        if (compactLayout && canvasSize.width > 0) {
-            compactInspectorWidthDp(canvasSize.width, density).dp
+        if (compactLayout && sel.canvasSize.width > 0) {
+            compactInspectorWidthDp(sel.canvasSize.width, density).dp
         } else {
             284.dp
         }
-    val compactBottomSheetWidth = compactBottomSheetWidthDp(canvasSize.width, density).dp
+    val compactBottomSheetWidth = compactBottomSheetWidthDp(sel.canvasSize.width, density).dp
     val compactInspectorMaxHeight =
         min(
             520f,
             max(
                 260f,
-                canvasSize.height
+                sel.canvasSize.height
                     .takeIf { it > 0 }
                     ?.div(density)
                     ?.times(0.62f) ?: 420f,
@@ -1524,142 +1582,142 @@ fun WorkspaceScreen(
         ).dp
 
     fun toggleInspectorSection(section: InspectorSection) {
-        val next = toggleInspectorSection(collapsedInspectorSections, section)
-        collapsedInspectorSections = next
+        val next = toggleInspectorSection(prefs.collapsedInspectorSections, section)
+        prefs.collapsedInspectorSections = next
         uiPreferences.collapsedInspectorSections = next
     }
 
     fun togglePanelSection(section: PanelSection) {
-        val next = togglePanelSection(collapsedPanelSections, section)
-        collapsedPanelSections = next
+        val next = togglePanelSection(prefs.collapsedPanelSections, section)
+        prefs.collapsedPanelSections = next
         uiPreferences.collapsedPanelSections = next
     }
 
-    LaunchedEffect(compactLayout, selectedIds, selectedRelationId, editingId) {
-        if (!compactLayout || editingId != null || (selectedIds.isEmpty() && selectedRelationId == null)) {
-            compactInspectorExpanded = false
+    LaunchedEffect(compactLayout, sel.selectedIds, sel.selectedRelationId, sel.editingId) {
+        if (!compactLayout || sel.editingId != null || (sel.selectedIds.isEmpty() && sel.selectedRelationId == null)) {
+            panels.compactInspectorExpanded = false
         }
-        if (!compactLayout || editingId != null) multiSelectionMode = false
+        if (!compactLayout || sel.editingId != null) sel.multiSelectionMode = false
     }
-    val latestSession by rememberUpdatedState(session)
+    val latestSession by rememberUpdatedState(sync.session)
     val latestRealtimeRepository by rememberUpdatedState(repository)
-    val latestRealtimeSwitching by rememberUpdatedState(workspaceSwitchInProgress)
+    val latestRealtimeSwitching by rememberUpdatedState(directory.workspaceSwitchInProgress)
     val latestSyncApplyHistory by rememberUpdatedState(history)
     val latestPresenceSubscriptionId by rememberUpdatedState(presenceSubscriptionId)
     val latestPresencePublicationOwnerId by rememberUpdatedState(presencePublicationOwnerId)
-    val latestPresenceState by rememberUpdatedState(presenceState)
-    val latestPresenceConnectionFailed by rememberUpdatedState(connectionFailed)
+    val latestPresenceState by rememberUpdatedState(sync.presenceState)
+    val latestPresenceConnectionFailed by rememberUpdatedState(sync.connectionFailed)
     val latestPresenceIntent by rememberUpdatedState(
-        session?.let {
+        sync.session?.let {
             workspacePresenceIntent(
                 it,
                 viewport,
-                presenceScreenCursor,
-                selectedIds,
-                sharePresence && presencePublisherReady && presenceActivity.available && !draftReviewVisible && !workspaceSwitchInProgress,
+                presenceShare.presenceScreenCursor,
+                sel.selectedIds,
+                presenceShare.sharePresence && presenceShare.presencePublisherReady && presenceActivity.available && !draftReviewVisible && !directory.workspaceSwitchInProgress,
             )
         },
     )
-    val latestRealtimeSharing by rememberUpdatedState(sharePresence)
+    val latestRealtimeSharing by rememberUpdatedState(presenceShare.sharePresence)
     LaunchedEffect(
         repository,
-        session?.userId,
-        session?.clientId,
-        session?.workspace?.id,
-        submissionQueue.isEmpty,
-        pendingRecoveryRevision,
+        sync.session?.userId,
+        sync.session?.clientId,
+        sync.session?.workspace?.id,
+        sync.submissionQueue.isEmpty,
+        sync.pendingRecoveryRevision,
     ) {
-        pendingRecovery = null
-        pendingReceiptStatus = null
-        pendingReceiptMessage = null
-        pendingDraftRecovery = null
-        pendingRecoveryDismissArmed = false
-        val opened = session ?: return@LaunchedEffect
-        if (!submissionQueue.isEmpty) return@LaunchedEffect
-        pendingRecoveryChecking = true
+        sync.pendingRecovery = null
+        sync.pendingReceiptStatus = null
+        sync.pendingReceiptMessage = null
+        sync.pendingDraftRecovery = null
+        sync.pendingRecoveryDismissArmed = false
+        val opened = sync.session ?: return@LaunchedEffect
+        if (!sync.submissionQueue.isEmpty) return@LaunchedEffect
+        sync.pendingRecoveryChecking = true
         try {
             val pending = repository.pendingChange(opened)
             val draft = repository.pendingDraft(opened)
             currentCoroutineContext().ensureActive()
-            pendingRecovery = pending
-            if (pending?.resendBlocked == true) pendingReceiptMessage = Strings.status.pendingFenceUncertain()
-            pendingDraftRecovery = draft
+            sync.pendingRecovery = pending
+            if (pending?.resendBlocked == true) sync.pendingReceiptMessage = Strings.status.pendingFenceUncertain()
+            sync.pendingDraftRecovery = draft
             if (pending != null) {
-                statusMessage = Strings.status.pendingRecoveryRequired()
+                sync.statusMessage = Strings.status.pendingRecoveryRequired()
             } else if (draft != null) {
-                statusMessage = Strings.status.pendingDraftRequired(draft.operationCount)
+                sync.statusMessage = Strings.status.pendingDraftRequired(draft.operationCount)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Throwable) {
-            connectionFailed = true
-            statusMessage = Strings.status.pendingRecoveryUnavailable()
+            sync.connectionFailed = true
+            sync.statusMessage = Strings.status.pendingRecoveryUnavailable()
         } finally {
-            pendingRecoveryChecking = false
+            sync.pendingRecoveryChecking = false
         }
     }
     LaunchedEffect(
         repository,
-        session?.userId,
-        session?.clientId,
-        session?.workspace?.id,
-        submissionQueue.isEmpty,
-        pendingRecoveryRevision,
-        stoppedRecoveryRevision,
+        sync.session?.userId,
+        sync.session?.clientId,
+        sync.session?.workspace?.id,
+        sync.submissionQueue.isEmpty,
+        sync.pendingRecoveryRevision,
+        scoped.stoppedRecoveryRevision,
     ) {
-        stoppedRecovery = emptyList()
-        stoppedRecoveryUnavailable = false
-        val opened = session ?: return@LaunchedEffect
-        if (!submissionQueue.isEmpty) return@LaunchedEffect
+        scoped.stoppedRecovery = emptyList()
+        scoped.stoppedRecoveryUnavailable = false
+        val opened = sync.session ?: return@LaunchedEffect
+        if (!sync.submissionQueue.isEmpty) return@LaunchedEffect
         try {
             val entries = repository.stoppedChanges(opened)
             currentCoroutineContext().ensureActive()
-            stoppedRecovery = entries
+            scoped.stoppedRecovery = entries
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            stoppedRecoveryUnavailable = true
+            scoped.stoppedRecoveryUnavailable = true
         }
     }
     val remoteCatchUpAllowed by rememberUpdatedState(
-        session != null &&
-            !connectionFailed &&
-            !workspaceSwitchInProgress &&
-            !mediaImportBusy &&
-            !pendingRecoveryBusy &&
-            !draftPublicationBusy &&
-            !syncInProgress &&
-            submissionQueue.isEmpty &&
-            editingId == null &&
-            !inspectorTextEditing &&
-            !workspaceFormEditing &&
-            dragPreviews.isEmpty() &&
-            transformPreviews.isEmpty() &&
-            connectionDragPreview == null &&
-            marquee == null &&
-            libraryDragPreview == null,
+        sync.session != null &&
+            !sync.connectionFailed &&
+            !directory.workspaceSwitchInProgress &&
+            !dialogs.mediaImportBusy &&
+            !sync.pendingRecoveryBusy &&
+            !sync.draftPublicationBusy &&
+            !sync.syncInProgress &&
+            sync.submissionQueue.isEmpty &&
+            sel.editingId == null &&
+            !sel.inspectorTextEditing &&
+            !sel.workspaceFormEditing &&
+            sel.dragPreviews.isEmpty() &&
+            sel.transformPreviews.isEmpty() &&
+            sel.connectionDragPreview == null &&
+            sel.marquee == null &&
+            sel.libraryDragPreview == null,
     )
 
     val workspaceChangeAllowed =
         WorkspaceChangePolicy(
-            sessionAvailable = session != null,
-            connectionFailed = connectionFailed,
-            switchInProgress = workspaceSwitchInProgress,
-            syncInProgress = syncInProgress || pendingRecoveryBusy || draftPublicationBusy,
-            pendingSaveCount = submissionQueue.size,
-            nodeEditing = editingId != null,
-            contentInspectorEditing = inspectorTextEditing,
-            pendingNodeDraft = pendingNewNode != null,
-            objectDragActive = dragPreviews.isNotEmpty() || relationGeometryDrag != null,
-            transformActive = transformPreviews.isNotEmpty(),
-            connectionDragActive = connectionDragPreview != null,
-            marqueeActive = marquee != null,
-            libraryDragActive = libraryDragPreview != null,
-            mediaImportActive = mediaImportBusy,
+            sessionAvailable = sync.session != null,
+            connectionFailed = sync.connectionFailed,
+            switchInProgress = directory.workspaceSwitchInProgress,
+            syncInProgress = sync.syncInProgress || sync.pendingRecoveryBusy || sync.draftPublicationBusy,
+            pendingSaveCount = sync.submissionQueue.size,
+            nodeEditing = sel.editingId != null,
+            contentInspectorEditing = sel.inspectorTextEditing,
+            pendingNodeDraft = sel.pendingNewNode != null,
+            objectDragActive = sel.dragPreviews.isNotEmpty() || scoped.relationGeometryDrag != null,
+            transformActive = sel.transformPreviews.isNotEmpty(),
+            connectionDragActive = sel.connectionDragPreview != null,
+            marqueeActive = sel.marquee != null,
+            libraryDragActive = sel.libraryDragPreview != null,
+            mediaImportActive = dialogs.mediaImportBusy,
         ).allowed
-    val currentWorkspaceCanRename = session?.canEditContent == true
-    val currentWorkspaceCanDelete = session?.role == WorkspaceMemberRole.Owner
-    val currentWorkspaceCanManageMembers = session?.role == WorkspaceMemberRole.Owner
+    val currentWorkspaceCanRename = sync.session?.canEditContent == true
+    val currentWorkspaceCanDelete = sync.session?.role == WorkspaceMemberRole.Owner
+    val currentWorkspaceCanManageMembers = sync.session?.role == WorkspaceMemberRole.Owner
 
     suspend fun adoptWorkspace(
         opened: WorkspaceSession,
@@ -1672,59 +1730,59 @@ fun WorkspaceScreen(
             ?: confirmedHistory ?: repository.restoreConfirmedHistory(opened) ?: WorkspaceHistory(opened.workspace)
         require(restoredHistory.workspace == opened.workspace) { "History does not match the opened canvas" }
         currentCoroutineContext().ensureActive()
-        session = opened
+        sync.session = opened
         history = restoredHistory
-        submissionQueue = submissionQueue.clear()
-        selectedIds = emptySet()
-        selectedRelationId = null
-        editingId = null
-        inspectorTextEditing = false
-        workspaceFormEditing = false
-        pendingNewNode = null
-        dragPreviews = emptyMap()
-        transformPreviews = emptyMap()
-        connectionDragPreview = null
-        marquee = null
-        alignmentGuides = AlignmentGuides()
-        areaSelectionMode = false
-        multiSelectionMode = false
+        sync.submissionQueue = sync.submissionQueue.clear()
+        sel.selectedIds = emptySet()
+        sel.selectedRelationId = null
+        sel.editingId = null
+        sel.inspectorTextEditing = false
+        sel.workspaceFormEditing = false
+        sel.pendingNewNode = null
+        sel.dragPreviews = emptyMap()
+        sel.transformPreviews = emptyMap()
+        sel.connectionDragPreview = null
+        sel.marquee = null
+        sel.alignmentGuides = AlignmentGuides()
+        sel.areaSelectionMode = false
+        sel.multiSelectionMode = false
         viewport = Viewport(pan = Vec2(120f * density, 96f * density))
         displaySettings = CanvasDisplaySettings()
-        nextNodeNumber = opened.workspace.objects.size + 1
-        workspaceRenameDraft = opened.workspace.title
-        workspaceDeleteArmed = false
-        recentWorkspaceActivity = emptyList()
-        activityError = null
-        workspaceMembers = emptyList()
-        workspaceAssets = emptyMap()
-        membersError = null
-        memberUserIdDraft = ""
-        memberRoleDraft = WorkspaceMemberRole.Editor
-        memberRemoveArmed = null
-        memberMutationInProgress = false
-        showMembersPanel = false
-        compactInspectorExpanded = false
-        connectionFailed = false
-        statusMessage = message
+        sel.nextNodeNumber = opened.workspace.objects.size + 1
+        directory.workspaceRenameDraft = opened.workspace.title
+        directory.workspaceDeleteArmed = false
+        directory.recentWorkspaceActivity = emptyList()
+        directory.activityError = null
+        directory.workspaceMembers = emptyList()
+        directory.workspaceAssets = emptyMap()
+        directory.membersError = null
+        directory.memberUserIdDraft = ""
+        directory.memberRoleDraft = WorkspaceMemberRole.Editor
+        directory.memberRemoveArmed = null
+        directory.memberMutationInProgress = false
+        panels.showMembersPanel = false
+        panels.compactInspectorExpanded = false
+        sync.connectionFailed = false
+        sync.statusMessage = message
         recentWorkspaces.recordOpened(opened.workspace.id, opened.workspace.title)
         publishRecentWorkspaces()
     }
 
     fun inspectPendingReceipt(fence: Boolean = false) {
-        val opened = session ?: return
-        val pending = pendingRecovery ?: return
-        if (pendingRecoveryBusy || !submissionQueue.isEmpty) return
-        if (fence && (pendingFenceTransaction != pending.transactionId || !opened.canEditContent || connectionFailed)) return
-        pendingFenceTransaction = null
-        if (fence) pendingFenceUncertain = pending.transactionId
+        val opened = sync.session ?: return
+        val pending = sync.pendingRecovery ?: return
+        if (sync.pendingRecoveryBusy || !sync.submissionQueue.isEmpty) return
+        if (fence && (scoped.pendingFenceTransaction != pending.transactionId || !opened.canEditContent || sync.connectionFailed)) return
+        scoped.pendingFenceTransaction = null
+        if (fence) scoped.pendingFenceUncertain = pending.transactionId
         val ownerScope = draftReviewScopeId
-        pendingRecoveryBusy = true
+        sync.pendingRecoveryBusy = true
         uiScope.launch {
             fun stillCurrent(): Boolean =
                 latestSession?.let {
                     latestDraftReviewScopeId == ownerScope && it.userId == opened.userId && it.clientId == opened.clientId &&
                         it.workspace.id == opened.workspace.id &&
-                        pendingRecovery?.transactionId == pending.transactionId
+                        sync.pendingRecovery?.transactionId == pending.transactionId
                 } == true
             try {
                 val receipt =
@@ -1739,9 +1797,9 @@ fun WorkspaceScreen(
                     )
                 currentCoroutineContext().ensureActive()
                 if (stillCurrent()) {
-                    pendingReceiptStatus = receipt.status
-                    if (receipt.status != PendingReceiptStatus.Unknown) pendingFenceUncertain = null
-                    pendingReceiptMessage =
+                    sync.pendingReceiptStatus = receipt.status
+                    if (receipt.status != PendingReceiptStatus.Unknown) scoped.pendingFenceUncertain = null
+                    sync.pendingReceiptMessage =
                         when (receipt.status) {
                             PendingReceiptStatus.Committed -> {
                                 Strings.status.pendingReceiptCommitted()
@@ -1752,7 +1810,7 @@ fun WorkspaceScreen(
                             }
 
                             PendingReceiptStatus.Unknown -> {
-                                if (pendingFenceUncertain == pending.transactionId) {
+                                if (scoped.pendingFenceUncertain == pending.transactionId) {
                                     Strings.status.pendingFenceUncertain()
                                 } else {
                                     Strings.status.pendingReceiptUnknown()
@@ -1762,18 +1820,18 @@ fun WorkspaceScreen(
                 }
             } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
                 if (stillCurrent()) {
-                    pendingReceiptMessage =
+                    sync.pendingReceiptMessage =
                         if (fence) Strings.status.pendingFenceUncertain() else Strings.status.pendingReceiptFailed()
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 if (stillCurrent()) {
-                    pendingReceiptMessage =
+                    sync.pendingReceiptMessage =
                         if (fence) Strings.status.pendingFenceUncertain() else Strings.status.pendingReceiptFailed()
                 }
             } finally {
-                pendingRecoveryBusy = false
+                sync.pendingRecoveryBusy = false
             }
         }
     }
@@ -1782,10 +1840,10 @@ fun WorkspaceScreen(
         dismiss: Boolean,
         confirmReceipt: Boolean = false,
     ) {
-        val opened = session ?: return
-        val pending = pendingRecovery ?: return
-        if (pendingRecoveryBusy || !submissionQueue.isEmpty) return
-        pendingRecoveryBusy = true
+        val opened = sync.session ?: return
+        val pending = sync.pendingRecovery ?: return
+        if (sync.pendingRecoveryBusy || !sync.submissionQueue.isEmpty) return
+        sync.pendingRecoveryBusy = true
         uiScope.launch {
             try {
                 val receipt = when {
@@ -1812,7 +1870,7 @@ fun WorkspaceScreen(
                             history = history.withRecoveredCommit(original, receipt.mediaReferenceOrigins, receipt.historyIntent)
                         }
                     }
-                    pendingRecoveryRevision++
+                    sync.pendingRecoveryRevision++
                 }
             } catch (
                 cancelled: CancellationException,
@@ -1821,9 +1879,9 @@ fun WorkspaceScreen(
             } catch (
                 _: Throwable,
             ) {
-                statusMessage = Strings.status.pendingRecoveryUnavailable()
+                sync.statusMessage = Strings.status.pendingRecoveryUnavailable()
             } finally {
-                pendingRecoveryBusy = false
+                sync.pendingRecoveryBusy = false
             }
         }
     }
@@ -1831,10 +1889,10 @@ fun WorkspaceScreen(
     fun openOriginalSubmissionReviewFor(owner: WorkspaceSession) {
         val current = latestSession
         if (current != null && current.userId == owner.userId && current.clientId == owner.clientId &&
-            current.workspace.id == owner.workspace.id && !connectionFailed && !workspaceSwitchInProgress) {
-            showOriginalSubmissionReview = true
-            if (submissionQueue.isEmpty) pendingRecoveryChecking = true
-            pendingRecoveryRevision++
+            current.workspace.id == owner.workspace.id && !sync.connectionFailed && !directory.workspaceSwitchInProgress) {
+            scoped.showOriginalSubmissionReview = true
+            if (sync.submissionQueue.isEmpty) sync.pendingRecoveryChecking = true
+            sync.pendingRecoveryRevision++
         }
     }
 
@@ -1842,10 +1900,10 @@ fun WorkspaceScreen(
         copyBackup: Boolean = false,
         saveBackup: Boolean = false,
     ) {
-        val opened = session ?: return
-        val draft = pendingDraftRecovery ?: return
-        if (pendingRecoveryBusy || !submissionQueue.isEmpty || connectionFailed) return
-        pendingRecoveryBusy = true
+        val opened = sync.session ?: return
+        val draft = sync.pendingDraftRecovery ?: return
+        if (sync.pendingRecoveryBusy || !sync.submissionQueue.isEmpty || sync.connectionFailed) return
+        sync.pendingRecoveryBusy = true
         uiScope.launch {
             fun stillCurrent(): Boolean {
                 val current = latestSession
@@ -1855,12 +1913,12 @@ fun WorkspaceScreen(
                     draftReviewScopeId,
                     latestDraftReviewScopeId,
                     draft.id,
-                    pendingDraftRecovery?.id,
-                ) && !connectionFailed &&
+                    sync.pendingDraftRecovery?.id,
+                ) && !sync.connectionFailed &&
                     (
                         !(copyBackup || saveBackup) || (
-                            draftReview?.draftId == draft.id && draftReviewOwner?.userId == opened.userId &&
-                                draftReviewOwner?.clientId == opened.clientId && draftReviewOwner?.workspace?.id == opened.workspace.id
+                            scoped.draftReview?.draftId == draft.id && scoped.draftReviewOwner?.userId == opened.userId &&
+                                scoped.draftReviewOwner?.clientId == opened.clientId && scoped.draftReviewOwner?.workspace?.id == opened.workspace.id
                         )
                     )
             }
@@ -1872,7 +1930,7 @@ fun WorkspaceScreen(
                         }
                     currentCoroutineContext().ensureActive()
                     if (stillCurrent()) {
-                        draftReviewMessage =
+                        scoped.draftReviewMessage =
                             when (result) {
                                 DraftBackupResult.Saved -> Strings.draftReview.saved()
                                 DraftBackupResult.DownloadRequested -> Strings.draftReview.downloadRequested()
@@ -1884,12 +1942,12 @@ fun WorkspaceScreen(
                 val reviewed = repository.reviewPendingDraft(opened, draft.id)
                 currentCoroutineContext().ensureActive()
                 if (stillCurrent()) {
-                    draftReviewOwner = opened
-                    draftReview = reviewed
-                    draftReviewMessage = null
+                    scoped.draftReviewOwner = opened
+                    scoped.draftReview = reviewed
+                    scoped.draftReviewMessage = null
                     if (copyBackup) {
                         clipboardManager.setText(AnnotatedString(reviewed.toBackupJson()))
-                        draftReviewMessage = Strings.draftReview.copied()
+                        scoped.draftReviewMessage = Strings.draftReview.copied()
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -1897,30 +1955,30 @@ fun WorkspaceScreen(
             } catch (error: Exception) {
                 if (stillCurrent()) {
                     if (saveBackup) {
-                        draftReviewMessage =
+                        scoped.draftReviewMessage =
                             if (draftBackupRuntime.usesBrowserDownload) {
                                 Strings.draftReview.downloadFailed()
                             } else {
                                 Strings.draftReview.saveFailed()
                             }
                     } else if (copyBackup) {
-                        draftReviewMessage = Strings.draftReview.unavailable()
+                        scoped.draftReviewMessage = Strings.draftReview.unavailable()
                     } else {
-                        statusMessage = Strings.draftReview.unavailable()
+                        sync.statusMessage = Strings.draftReview.unavailable()
                     }
-                    if ((error as? BackendHttpException)?.isWorkspaceAccessLoss == true) connectionFailed = true
+                    if ((error as? BackendHttpException)?.isWorkspaceAccessLoss == true) sync.connectionFailed = true
                 }
             } finally {
-                pendingRecoveryBusy = false
+                sync.pendingRecoveryBusy = false
             }
         }
     }
 
     fun recoverPendingDraft(dismiss: Boolean) {
-        val opened = session ?: return
-        val draft = pendingDraftRecovery ?: return
-        if (pendingRecovery != null || pendingRecoveryBusy || !submissionQueue.isEmpty) return
-        pendingRecoveryBusy = true
+        val opened = sync.session ?: return
+        val draft = sync.pendingDraftRecovery ?: return
+        if (sync.pendingRecovery != null || sync.pendingRecoveryBusy || !sync.submissionQueue.isEmpty) return
+        sync.pendingRecoveryBusy = true
         uiScope.launch {
             try {
                 if (dismiss) {
@@ -1930,9 +1988,9 @@ fun WorkspaceScreen(
                     if (current != null && current.userId == opened.userId && current.clientId == opened.clientId &&
                         current.workspace.id == opened.workspace.id
                     ) {
-                        pendingDraftRecovery = null
+                        sync.pendingDraftRecovery = null
                         adoptWorkspace(refreshed, Strings.status.pendingDraftDismissed())
-                        pendingRecoveryRevision++
+                        sync.pendingRecoveryRevision++
                     }
                 } else {
                     val restored = repository.restorePendingDraft(opened, draft.id)
@@ -1951,9 +2009,9 @@ fun WorkspaceScreen(
                         }
                         adoptWorkspace(restored.session, Strings.status.queuedChanges(restoredQueue.size))
                         history = restored.history ?: restoredHistory
-                        submissionQueue = restoredQueue
-                        pendingDraftRecovery = null
-                        pendingRecoveryRevision++
+                        sync.submissionQueue = restoredQueue
+                        sync.pendingDraftRecovery = null
+                        sync.pendingRecoveryRevision++
                     }
                 }
             } catch (
@@ -1963,15 +2021,15 @@ fun WorkspaceScreen(
             } catch (
                 _: Throwable,
             ) {
-                statusMessage = Strings.status.pendingDraftReviewRequired()
+                sync.statusMessage = Strings.status.pendingDraftReviewRequired()
             } finally {
-                pendingRecoveryBusy = false
+                sync.pendingRecoveryBusy = false
             }
         }
     }
 
     suspend fun refreshWorkspaceSummaries(activeSession: WorkspaceSession) {
-        workspaceSummaries =
+        directory.workspaceSummaries =
             try {
                 repository.listWorkspaces(activeSession).also { available ->
                     recentWorkspaces.reconcile(available)
@@ -1993,53 +2051,53 @@ fun WorkspaceScreen(
     }
 
     fun switchWorkspace(summary: WorkspaceSummary) {
-        val activeSession = session ?: return
+        val activeSession = sync.session ?: return
         if (summary.id == activeSession.workspace.id) {
-            showWorkspaceSwitcher = false
+            panels.showWorkspaceSwitcher = false
             return
         }
-        if (workspaceSwitchInProgress || !workspaceChangeAllowed) {
-            statusMessage = Strings.status.finishEditingAndWaitFor()
+        if (directory.workspaceSwitchInProgress || !workspaceChangeAllowed) {
+            sync.statusMessage = Strings.status.finishEditingAndWaitFor()
             return
         }
         focusManager.clearFocus()
-        workspaceFormEditing = false
-        workspaceSwitchInProgress = true
+        sel.workspaceFormEditing = false
+        directory.workspaceSwitchInProgress = true
         uiScope.launch {
-            statusMessage = Strings.status.opening(summary.title)
+            sync.statusMessage = Strings.status.opening(summary.title)
             try {
                 val opened = repository.openWorkspace(activeSession, summary.id)
                 adoptWorkspace(opened, Strings.status.connectedAllChangesSaved(opened.workspace.title))
                 refreshWorkspaceSummaries(opened)
-                showWorkspaceSwitcher = false
+                panels.showWorkspaceSwitcher = false
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                statusMessage = Strings.status.couldNotOpen(summary.title, error.message ?: Strings.common.unknownError())
+                sync.statusMessage = Strings.status.couldNotOpen(summary.title, error.message ?: Strings.common.unknownError())
             } finally {
-                workspaceSwitchInProgress = false
+                directory.workspaceSwitchInProgress = false
             }
         }
     }
 
     fun createWorkspace() {
-        val activeSession = session ?: return
-        val title = workspaceNameDraft.trim()
+        val activeSession = sync.session ?: return
+        val title = directory.workspaceNameDraft.trim()
         if (title.isEmpty()) return
-        if (workspaceSwitchInProgress || !workspaceChangeAllowed) {
-            statusMessage = Strings.status.waitForAllChangesTo()
+        if (directory.workspaceSwitchInProgress || !workspaceChangeAllowed) {
+            sync.statusMessage = Strings.status.waitForAllChangesTo()
             return
         }
         focusManager.clearFocus()
-        workspaceFormEditing = false
-        workspaceSwitchInProgress = true
+        sel.workspaceFormEditing = false
+        directory.workspaceSwitchInProgress = true
         uiScope.launch {
-            statusMessage = Strings.status.creating(title)
+            sync.statusMessage = Strings.status.creating(title)
             try {
                 var opened = repository.createWorkspace(activeSession, title)
                 val initialCanvasStyle = cg.creamgod.boarderless.domain.model.CanvasStyle(
-                    backgroundToken = defaultCanvasBackground,
-                    gridStyle = defaultCanvasGridStyle,
+                    backgroundToken = prefs.defaultCanvasBackground,
+                    gridStyle = prefs.defaultCanvasGridStyle,
                 )
                 if (repository.supportsCanvasStyle && opened.workspace.canvasStyle != initialCanvasStyle) {
                     val before = opened.workspace.canvasStyle
@@ -2061,81 +2119,81 @@ fun WorkspaceScreen(
                 }
                 adoptWorkspace(opened, Strings.status.createdAllChangesSaved(opened.workspace.title))
                 refreshWorkspaceSummaries(opened)
-                workspaceNameDraft = Strings.content.newThinkingSpace()
-                showWorkspaceSwitcher = false
+                directory.workspaceNameDraft = Strings.content.newThinkingSpace()
+                panels.showWorkspaceSwitcher = false
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                statusMessage = Strings.status.couldNotCreateWorkspace(error.message ?: Strings.common.unknownError())
+                sync.statusMessage = Strings.status.couldNotCreateWorkspace(error.message ?: Strings.common.unknownError())
             } finally {
-                workspaceSwitchInProgress = false
+                directory.workspaceSwitchInProgress = false
             }
         }
     }
 
     fun renameCurrentWorkspace() {
-        val activeSession = session ?: return
-        val title = workspaceRenameDraft.trim()
+        val activeSession = sync.session ?: return
+        val title = directory.workspaceRenameDraft.trim()
         if (title.isEmpty() || title == activeSession.workspace.title) return
         if (!currentWorkspaceCanRename) {
-            statusMessage = Strings.status.onlyOwnersAndEditorsCan()
+            sync.statusMessage = Strings.status.onlyOwnersAndEditorsCan()
             return
         }
-        if (workspaceSwitchInProgress || !workspaceChangeAllowed) {
-            statusMessage = Strings.status.waitForAllChangesToSave()
+        if (directory.workspaceSwitchInProgress || !workspaceChangeAllowed) {
+            sync.statusMessage = Strings.status.waitForAllChangesToSave()
             return
         }
         focusManager.clearFocus()
-        workspaceFormEditing = false
-        workspaceSwitchInProgress = true
+        sel.workspaceFormEditing = false
+        directory.workspaceSwitchInProgress = true
         uiScope.launch {
-            statusMessage = Strings.status.renamingWorkspace()
+            sync.statusMessage = Strings.status.renamingWorkspace()
             try {
                 val renamed = repository.renameWorkspace(activeSession, activeSession.workspace.id, title)
                 val renamedWorkspace = activeSession.workspace.copy(title = renamed.title)
-                session = activeSession.copy(workspace = renamedWorkspace)
+                sync.session = activeSession.copy(workspace = renamedWorkspace)
                 history = history.copy(workspace = history.workspace.copy(title = renamed.title))
-                workspaceSummaries =
-                    workspaceSummaries.map { summary ->
+                directory.workspaceSummaries =
+                    directory.workspaceSummaries.map { summary ->
                         if (summary.id == renamed.id) renamed else summary
                     }
-                workspaceRenameDraft = renamed.title
-                workspaceDeleteArmed = false
+                directory.workspaceRenameDraft = renamed.title
+                directory.workspaceDeleteArmed = false
                 recentWorkspaces.rename(renamed.id, renamed.title)
                 publishRecentWorkspaces()
-                statusMessage = Strings.status.renamedAllChangesSaved(renamed.title)
+                sync.statusMessage = Strings.status.renamedAllChangesSaved(renamed.title)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                statusMessage = Strings.status.couldNotRenameWorkspace(error.message ?: Strings.common.unknownError())
+                sync.statusMessage = Strings.status.couldNotRenameWorkspace(error.message ?: Strings.common.unknownError())
             } finally {
-                workspaceSwitchInProgress = false
+                directory.workspaceSwitchInProgress = false
             }
         }
     }
 
     fun deleteCurrentWorkspace() {
-        val activeSession = session ?: return
+        val activeSession = sync.session ?: return
         if (!currentWorkspaceCanDelete) {
-            statusMessage = Strings.status.onlyOwnerCanDeleteThis()
+            sync.statusMessage = Strings.status.onlyOwnerCanDeleteThis()
             return
         }
-        if (!workspaceDeleteArmed) {
-            workspaceDeleteArmed = true
-            statusMessage = Strings.status.pressConfirmDeleteToPermanently(activeSession.workspace.title)
+        if (!directory.workspaceDeleteArmed) {
+            directory.workspaceDeleteArmed = true
+            sync.statusMessage = Strings.status.pressConfirmDeleteToPermanently(activeSession.workspace.title)
             return
         }
-        if (workspaceSwitchInProgress || !workspaceChangeAllowed) {
-            statusMessage = Strings.status.waitForAllChangesToSaveBefore()
+        if (directory.workspaceSwitchInProgress || !workspaceChangeAllowed) {
+            sync.statusMessage = Strings.status.waitForAllChangesToSaveBefore()
             return
         }
         focusManager.clearFocus()
-        workspaceFormEditing = false
-        workspaceSwitchInProgress = true
+        sel.workspaceFormEditing = false
+        directory.workspaceSwitchInProgress = true
         uiScope.launch {
             val deletedTitle = activeSession.workspace.title
             var deletionAccepted = false
-            statusMessage = Strings.status.deleting(deletedTitle)
+            sync.statusMessage = Strings.status.deleting(deletedTitle)
             try {
                 repository.deleteWorkspace(activeSession, activeSession.workspace.id)
                 deletionAccepted = true
@@ -2147,102 +2205,102 @@ fun WorkspaceScreen(
                         ?: repository.createWorkspace(activeSession, Strings.content.myThinkingSpace())
                 adoptWorkspace(opened, Strings.status.deletedOpened(deletedTitle, opened.workspace.title))
                 refreshWorkspaceSummaries(opened)
-                showWorkspaceSwitcher = false
+                panels.showWorkspaceSwitcher = false
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                if (deletionAccepted) connectionFailed = true
-                statusMessage =
+                if (deletionAccepted) sync.connectionFailed = true
+                sync.statusMessage =
                     if (deletionAccepted) {
                         Strings.status.workspaceDeletedButReplacementCould()
                     } else {
                         Strings.status.couldNotDeleteWorkspace(error.message ?: Strings.common.unknownError())
                     }
             } finally {
-                workspaceSwitchInProgress = false
+                directory.workspaceSwitchInProgress = false
             }
         }
     }
 
     fun saveWorkspaceMember() {
-        val activeSession = session ?: return
-        if (!currentWorkspaceCanManageMembers || memberMutationInProgress) return
-        val targetUserId = normalizedMemberUserId(memberUserIdDraft)
+        val activeSession = sync.session ?: return
+        if (!currentWorkspaceCanManageMembers || directory.memberMutationInProgress) return
+        val targetUserId = normalizedMemberUserId(directory.memberUserIdDraft)
         if (targetUserId == null) {
-            statusMessage = Strings.members.enterValidUserId()
+            sync.statusMessage = Strings.members.enterValidUserId()
             return
         }
         if (targetUserId == activeSession.userId.lowercase()) {
-            statusMessage = Strings.members.workspaceOwnerRoleCannotBe()
+            sync.statusMessage = Strings.members.workspaceOwnerRoleCannotBe()
             return
         }
         focusManager.clearFocus()
-        workspaceFormEditing = false
-        memberMutationInProgress = true
-        memberRemoveArmed = null
+        sel.workspaceFormEditing = false
+        directory.memberMutationInProgress = true
+        directory.memberRemoveArmed = null
         uiScope.launch {
-            statusMessage = Strings.members.updatingWorkspaceMember()
+            sync.statusMessage = Strings.members.updatingWorkspaceMember()
             try {
-                repository.setWorkspaceMemberRole(activeSession, targetUserId, memberRoleDraft)
-                workspaceMembers = repository.listWorkspaceMembers(activeSession)
-                memberUserIdDraft = ""
-                statusMessage = Strings.members.workspaceMemberUpdated()
+                repository.setWorkspaceMemberRole(activeSession, targetUserId, directory.memberRoleDraft)
+                directory.workspaceMembers = repository.listWorkspaceMembers(activeSession)
+                directory.memberUserIdDraft = ""
+                sync.statusMessage = Strings.members.workspaceMemberUpdated()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                membersError = error.message ?: Strings.common.unknownError()
-                statusMessage = Strings.members.couldNotUpdateWorkspaceMember(membersError.orEmpty())
+                directory.membersError = error.message ?: Strings.common.unknownError()
+                sync.statusMessage = Strings.members.couldNotUpdateWorkspaceMember(directory.membersError.orEmpty())
             } finally {
-                memberMutationInProgress = false
+                directory.memberMutationInProgress = false
             }
         }
     }
 
     fun removeWorkspaceMember(member: WorkspaceMember) {
-        val activeSession = session ?: return
-        if (!currentWorkspaceCanManageMembers || member.role == WorkspaceMemberRole.Owner || memberMutationInProgress) {
+        val activeSession = sync.session ?: return
+        if (!currentWorkspaceCanManageMembers || member.role == WorkspaceMemberRole.Owner || directory.memberMutationInProgress) {
             return
         }
-        if (memberRemoveArmed != member.userId) {
-            memberRemoveArmed = member.userId
-            statusMessage = Strings.members.pressRemoveAgainToRevoke(member.displayName)
+        if (directory.memberRemoveArmed != member.userId) {
+            directory.memberRemoveArmed = member.userId
+            sync.statusMessage = Strings.members.pressRemoveAgainToRevoke(member.displayName)
             return
         }
-        memberMutationInProgress = true
+        directory.memberMutationInProgress = true
         uiScope.launch {
-            statusMessage = Strings.members.removingWorkspaceMember()
+            sync.statusMessage = Strings.members.removingWorkspaceMember()
             try {
                 repository.removeWorkspaceMember(activeSession, member.userId)
-                workspaceMembers = repository.listWorkspaceMembers(activeSession)
-                memberRemoveArmed = null
-                statusMessage = Strings.members.workspaceMemberRemoved()
+                directory.workspaceMembers = repository.listWorkspaceMembers(activeSession)
+                directory.memberRemoveArmed = null
+                sync.statusMessage = Strings.members.workspaceMemberRemoved()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                membersError = error.message ?: Strings.common.unknownError()
-                statusMessage = Strings.members.couldNotRemoveWorkspaceMember(membersError.orEmpty())
+                directory.membersError = error.message ?: Strings.common.unknownError()
+                sync.statusMessage = Strings.members.couldNotRemoveWorkspaceMember(directory.membersError.orEmpty())
             } finally {
-                memberMutationInProgress = false
+                directory.memberMutationInProgress = false
             }
         }
     }
 
     fun storageModeChangeAllowed(): Boolean =
-        submissionQueue.isEmpty && !syncInProgress && !workspaceSwitchInProgress && !draftPublicationBusy &&
-            pendingRecovery == null && pendingDraftRecovery == null && !pendingRecoveryChecking && !pendingRecoveryBusy &&
-            !mediaImportBusy && editingId == null && !inspectorTextEditing && !workspaceFormEditing && pendingNewNode == null &&
-            dragPreviews.isEmpty() && transformPreviews.isEmpty() && relationGeometryDrag == null && connectionDragPreview == null &&
-            marquee == null && libraryDragPreview == null && !brushMode
+        sync.submissionQueue.isEmpty && !sync.syncInProgress && !directory.workspaceSwitchInProgress && !sync.draftPublicationBusy &&
+            sync.pendingRecovery == null && sync.pendingDraftRecovery == null && !sync.pendingRecoveryChecking && !sync.pendingRecoveryBusy &&
+            !dialogs.mediaImportBusy && sel.editingId == null && !sel.inspectorTextEditing && !sel.workspaceFormEditing && sel.pendingNewNode == null &&
+            sel.dragPreviews.isEmpty() && sel.transformPreviews.isEmpty() && scoped.relationGeometryDrag == null && sel.connectionDragPreview == null &&
+            sel.marquee == null && sel.libraryDragPreview == null && !scoped.brushMode
 
-    LaunchedEffect(repository, connectionAttempt) {
-        connectionFailed = false
-        statusMessage = Strings.status.connectingToWorkspace()
+    LaunchedEffect(repository, sync.connectionAttempt) {
+        sync.connectionFailed = false
+        sync.statusMessage = Strings.status.connectingToWorkspace()
         try {
             var opened = repository.openOrCreateWorkspace(WorkspaceLaunchRequests.pending.value?.takeIf { it.matches(workspaceStorageMode) }?.workspaceId)
             if (repository.supportsCanvasStyle && opened.workspace.version == 0L && opened.workspace.objects.isEmpty()) {
                 val initialStyle = cg.creamgod.boarderless.domain.model.CanvasStyle(
-                    backgroundToken = defaultCanvasBackground,
-                    gridStyle = defaultCanvasGridStyle,
+                    backgroundToken = prefs.defaultCanvasBackground,
+                    gridStyle = prefs.defaultCanvasGridStyle,
                 )
                 if (opened.workspace.canvasStyle != initialStyle) {
                     val before = opened.workspace.canvasStyle
@@ -2277,8 +2335,8 @@ fun WorkspaceScreen(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
-            connectionFailed = true
-            statusMessage =
+            sync.connectionFailed = true
+            sync.statusMessage =
                 if (repository.isLocalOnly) {
                     Strings.localStorage.failed()
                 } else {
@@ -2289,29 +2347,29 @@ fun WorkspaceScreen(
 
     // Opens workspaces requested from outside the app (Dock menu, jump list, launcher shortcut).
     val launchRequest by WorkspaceLaunchRequests.pending.collectAsState()
-    LaunchedEffect(launchRequest, session?.workspace?.id, workspaceSwitchInProgress) {
+    LaunchedEffect(launchRequest, sync.session?.workspace?.id, directory.workspaceSwitchInProgress) {
         val request = launchRequest ?: return@LaunchedEffect
         if (!request.matches(workspaceStorageMode)) {
             val canChange = storageModeChangeAllowed()
             if (canChange && onRequestStorageMode?.invoke(requireNotNull(request.storageMode)) == true) return@LaunchedEffect
             WorkspaceLaunchRequests.consume(request)
-            statusMessage = if (canChange) Strings.workspaceStorage.preferenceFailed() else Strings.workspaces.finishEditingAndWaitFor()
+            sync.statusMessage = if (canChange) Strings.workspaceStorage.preferenceFailed() else Strings.workspaces.finishEditingAndWaitFor()
             return@LaunchedEffect
         }
         val requested = request.workspaceId
-        val activeSession = session ?: return@LaunchedEffect
-        if (workspaceSwitchInProgress) return@LaunchedEffect
+        val activeSession = sync.session ?: return@LaunchedEffect
+        if (directory.workspaceSwitchInProgress) return@LaunchedEffect
         WorkspaceLaunchRequests.consume(request)
         if (requested == activeSession.workspace.id) return@LaunchedEffect
         val title =
-            workspaceSummaries.firstOrNull { it.id == requested }?.title
+            directory.workspaceSummaries.firstOrNull { it.id == requested }?.title
                 ?: recentWorkspaces.items.firstOrNull { it.id == requested.value }?.title
                 ?: requested.value
         switchWorkspace(WorkspaceSummary(requested, title, role = "", workspaceVersion = 0, lastServerSeq = 0))
     }
 
-    LaunchedEffect(session?.workspace?.id) {
-        val workspaceId = session?.workspace?.id?.value ?: return@LaunchedEffect
+    LaunchedEffect(sync.session?.workspace?.id) {
+        val workspaceId = sync.session?.workspace?.id?.value ?: return@LaunchedEffect
         canvasPreferences.loadViewport(workspaceId)?.let { viewport = it }
         displaySettings = canvasPreferences.loadDisplaySettings(workspaceId)
         launch {
@@ -2327,20 +2385,20 @@ fun WorkspaceScreen(
         }
     }
 
-    LaunchedEffect(session?.userId, session?.clientId, session?.workspace?.id, session?.lastServerSeq, workspaceAssetsRefreshAttempt) {
-        val activeSession = session ?: return@LaunchedEffect
-        val loadEpoch = ++workspaceAssetsLoadEpoch
-        workspaceAssetsLoading = true
-        workspaceAssetsUnavailable = false
+    LaunchedEffect(sync.session?.userId, sync.session?.clientId, sync.session?.workspace?.id, sync.session?.lastServerSeq, directory.workspaceAssetsRefreshAttempt) {
+        val activeSession = sync.session ?: return@LaunchedEffect
+        val loadEpoch = ++directory.workspaceAssetsLoadEpoch
+        directory.workspaceAssetsLoading = true
+        directory.workspaceAssetsUnavailable = false
         try {
             refreshMediaMetadata(
                 read = { repository.listAssets(activeSession) },
                 publish = { listed ->
-                    if (loadEpoch != workspaceAssetsLoadEpoch) {
+                    if (loadEpoch != directory.workspaceAssetsLoadEpoch) {
                         false
                     } else {
-                        workspaceAssets = listed.associateBy(WorkspaceAsset::id)
-                        workspaceAssetsLoading = false
+                        directory.workspaceAssets = listed.associateBy(WorkspaceAsset::id)
+                        directory.workspaceAssetsLoading = false
                         true
                     }
                 },
@@ -2358,121 +2416,121 @@ fun WorkspaceScreen(
         } catch (_: Throwable) {
             // Editing remains available when metadata is temporarily unreachable. Media cards
             // show an explicit unavailable state instead of pretending that a preview loaded.
-            if (loadEpoch == workspaceAssetsLoadEpoch) {
-                workspaceAssetsUnavailable = true
-                workspaceAssets = emptyMap()
+            if (loadEpoch == directory.workspaceAssetsLoadEpoch) {
+                directory.workspaceAssetsUnavailable = true
+                directory.workspaceAssets = emptyMap()
             }
         } finally {
-            if (loadEpoch == workspaceAssetsLoadEpoch) workspaceAssetsLoading = false
+            if (loadEpoch == directory.workspaceAssetsLoadEpoch) directory.workspaceAssetsLoading = false
         }
     }
 
     LaunchedEffect(
-        showHistoryPanel,
-        session?.workspace?.id,
-        session?.lastServerSeq,
-        activityRefreshAttempt,
+        panels.showHistoryPanel,
+        sync.session?.workspace?.id,
+        sync.session?.lastServerSeq,
+        directory.activityRefreshAttempt,
     ) {
-        val activeSession = session
-        if (!showHistoryPanel || activeSession == null) return@LaunchedEffect
-        activityLoading = true
-        activityError = null
+        val activeSession = sync.session
+        if (!panels.showHistoryPanel || activeSession == null) return@LaunchedEffect
+        directory.activityLoading = true
+        directory.activityError = null
         try {
-            recentWorkspaceActivity = repository.listRecentActivity(activeSession, limit = 100)
+            directory.recentWorkspaceActivity = repository.listRecentActivity(activeSession, limit = 100)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
-            activityError = error.message ?: Strings.common.unknownError()
+            directory.activityError = error.message ?: Strings.common.unknownError()
         } finally {
-            activityLoading = false
+            directory.activityLoading = false
         }
     }
 
     LaunchedEffect(
-        showMembersPanel,
-        session?.workspace?.id,
-        membersRefreshAttempt,
+        panels.showMembersPanel,
+        sync.session?.workspace?.id,
+        directory.membersRefreshAttempt,
     ) {
-        val activeSession = session
-        if (!showMembersPanel || activeSession == null) return@LaunchedEffect
-        membersLoading = true
-        membersError = null
+        val activeSession = sync.session
+        if (!panels.showMembersPanel || activeSession == null) return@LaunchedEffect
+        directory.membersLoading = true
+        directory.membersError = null
         try {
-            workspaceMembers = repository.listWorkspaceMembers(activeSession)
+            directory.workspaceMembers = repository.listWorkspaceMembers(activeSession)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
-            membersError = error.message ?: Strings.common.unknownError()
+            directory.membersError = error.message ?: Strings.common.unknownError()
         } finally {
-            membersLoading = false
+            directory.membersLoading = false
         }
     }
 
     DisposableEffect(repository, presenceSubscriptionId, presenceActivity.epoch) {
         onDispose {
-            (repository as? BackendWorkspaceRepository)?.unregisterRealtimeOwner(realtimeOwner)
-            realtimeStartJob?.cancel(); realtimeOwner?.close(); realtimeOwner = null
-            realtimeStarting = false; realtimeStatus = BackendRealtimeStatus.Disconnected
-            realtimeDiagnostic = null
+            (repository as? BackendWorkspaceRepository)?.unregisterRealtimeOwner(sync.realtimeOwner)
+            sync.realtimeStartJob?.cancel(); sync.realtimeOwner?.close(); sync.realtimeOwner = null
+            sync.realtimeStarting = false; sync.realtimeStatus = BackendRealtimeStatus.Disconnected
+            sync.realtimeDiagnostic = null
         }
     }
-    LaunchedEffect(realtimeOwner) {
-        val owner = realtimeOwner ?: return@LaunchedEffect
+    LaunchedEffect(sync.realtimeOwner) {
+        val owner = sync.realtimeOwner ?: return@LaunchedEffect
         coroutineScope {
             val statuses = launch {
                 owner.status.collect { value ->
-                    if (realtimeOwner === owner) {
-                        realtimeStatus = value
-                        if (value != BackendRealtimeStatus.Live) presenceState = WorkspacePresenceState()
+                    if (sync.realtimeOwner === owner) {
+                        sync.realtimeStatus = value
+                        if (value != BackendRealtimeStatus.Live) sync.presenceState = WorkspacePresenceState()
                     }
                 }
             }
             val diagnostics = launch {
                 owner.diagnostic.collect { value ->
-                    if (realtimeOwner === owner && value != null) realtimeDiagnostic = realtimeDiagnosticText(value)
+                    if (sync.realtimeOwner === owner && value != null) sync.realtimeDiagnostic = realtimeDiagnosticText(value)
                 }
             }
             try { owner.run() }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) {
-                if (realtimeOwner === owner) statusMessage = Strings.presence.realtimeFailedHint()
+                if (sync.realtimeOwner === owner) sync.statusMessage = Strings.presence.realtimeFailedHint()
             } finally {
                 statuses.cancel(); diagnostics.cancel(); (repository as? BackendWorkspaceRepository)?.unregisterRealtimeOwner(owner); owner.close()
-                if (realtimeOwner === owner) {
-                    realtimeStatus = owner.status.value; presenceState = WorkspacePresenceState()
-                    owner.diagnostic.value?.let { realtimeDiagnostic = realtimeDiagnosticText(it) }
+                if (sync.realtimeOwner === owner) {
+                    sync.realtimeStatus = owner.status.value; sync.presenceState = WorkspacePresenceState()
+                    owner.diagnostic.value?.let { sync.realtimeDiagnostic = realtimeDiagnosticText(it) }
                 }
             }
         }
     }
 
-    LaunchedEffect(repository, presenceSubscriptionId, realtimeOwner) {
-        presenceState = WorkspacePresenceState()
-        val opened = session ?: return@LaunchedEffect
-        if (connectionFailed) return@LaunchedEffect
+    LaunchedEffect(repository, presenceSubscriptionId, sync.realtimeOwner) {
+        sync.presenceState = WorkspacePresenceState()
+        val opened = sync.session ?: return@LaunchedEffect
+        if (sync.connectionFailed) return@LaunchedEffect
         val subscriptionId = presenceSubscriptionId
         coroutineScope {
             val expiry =
                 launch {
                     while (isActive) {
                         delay(1_000)
-                        if (presenceState.belongsTo(opened, subscriptionId)) {
-                            presenceState = presenceState.expire(presenceClock.elapsedNow().inWholeMilliseconds)
+                        if (sync.presenceState.belongsTo(opened, subscriptionId)) {
+                            sync.presenceState = sync.presenceState.expire(presenceClock.elapsedNow().inWholeMilliseconds)
                         }
                     }
                 }
             try {
-                val owner = realtimeOwner
+                val owner = sync.realtimeOwner
                 collectActiveWorkspacePresence({ owner?.presence?.filterNotNull() ?: repository.observePresence(opened, subscriptionId) }) { snapshot ->
-                    if (owner != null && (realtimeOwner !== owner || owner.status.value != BackendRealtimeStatus.Live))
+                    if (owner != null && (sync.realtimeOwner !== owner || owner.status.value != BackendRealtimeStatus.Live))
                         return@collectActiveWorkspacePresence
                     acceptWorkspacePresence(
                         opened,
                         subscriptionId,
-                        presenceState,
+                        sync.presenceState,
                         snapshot,
                         presenceClock.elapsedNow().inWholeMilliseconds,
-                    )?.let { presenceState = it }
+                    )?.let { sync.presenceState = it }
                 }
             } catch (
                 cancelled: CancellationException,
@@ -2482,25 +2540,25 @@ fun WorkspaceScreen(
                 // No fabricated online peers when transport fails.
             } finally {
                 expiry.cancel()
-                if (presenceState.belongsTo(opened, subscriptionId)) presenceState = WorkspacePresenceState()
+                if (sync.presenceState.belongsTo(opened, subscriptionId)) sync.presenceState = WorkspacePresenceState()
             }
         }
     }
 
-    LaunchedEffect(repository, presencePublicationOwnerId, realtimeOwner) {
-        val opened = session ?: return@LaunchedEffect
+    LaunchedEffect(repository, presencePublicationOwnerId, sync.realtimeOwner) {
+        val opened = sync.session ?: return@LaunchedEffect
         val subscriptionId = presenceSubscriptionId
         val roomEpoch = visiblePresence.roomEpoch ?: return@LaunchedEffect
         val ownerId = presencePublicationOwnerId
         val activityEpoch = presenceActivity.epoch
-        val owner = realtimeOwner
+        val owner = sync.realtimeOwner
 
         // Read the StateFlow directly: a backgrounded UI may not have recomposed yet.
         fun liveOwner(): Boolean =
             !latestPresenceConnectionFailed &&
                 mediaActivityAllowsPublication(presenceActivityFlow.value, activityEpoch) &&
                 ownerId == latestPresencePublicationOwnerId &&
-                (owner == null || (realtimeOwner === owner && owner.status.value == BackendRealtimeStatus.Live)) &&
+                (owner == null || (sync.realtimeOwner === owner && owner.status.value == BackendRealtimeStatus.Live)) &&
                 presencePublicationIsLive(
                     opened,
                     latestSession,
@@ -2517,7 +2575,7 @@ fun WorkspaceScreen(
                 else repository.openPresencePublisher(opened, subscriptionId, roomEpoch)
             if (publisher == null) return@LaunchedEffect
             // Runner always takes ownership of cleanup, including a now-cancelled coroutine.
-            presencePublisherReady = liveOwner()
+            presenceShare.presencePublisherReady = liveOwner()
             publishWorkspacePresence(publisher, {
                 if (liveOwner()) latestPresenceIntent else null
             }, { presenceClock.elapsedNow().inWholeMilliseconds }, forceInitialPublication = owner != null)
@@ -2531,15 +2589,15 @@ fun WorkspaceScreen(
             // No retry or false "sharing" state on a failed transport.
             owner?.stopPublication()
         } finally {
-            presencePublisherReady = false
+            presenceShare.presencePublisherReady = false
         }
     }
 
-    LaunchedEffect(repository, session?.userId, session?.clientId, session?.workspace?.id, connectionAttempt, realtimeOwner) {
+    LaunchedEffect(repository, sync.session?.userId, sync.session?.clientId, sync.session?.workspace?.id, sync.connectionAttempt, sync.realtimeOwner) {
         if (repository.isLocalOnly) return@LaunchedEffect
-        val observedSession = session ?: return@LaunchedEffect
+        val observedSession = sync.session ?: return@LaunchedEffect
         var consecutiveFailures = 0
-        workspaceCatchUpRequests(observedSession, realtimeOwner?.notifications() ?: repository.observeRemoteChanges(observedSession)).collect {
+        workspaceCatchUpRequests(observedSession, sync.realtimeOwner?.notifications() ?: repository.observeRemoteChanges(observedSession)).collect {
             if (!remoteCatchUpAllowed) return@collect
             val requestedFrom = latestSession ?: return@collect
             try {
@@ -2550,10 +2608,10 @@ fun WorkspaceScreen(
                     current != null &&
                     shouldApplyRemoteRefresh(requestedFrom, current, refreshed)
                 ) {
-                    session = refreshed
+                    sync.session = refreshed
                     history = history.copy(workspace = refreshed.workspace)
-                    workspaceSummaries =
-                        workspaceSummaries.map { summary ->
+                    directory.workspaceSummaries =
+                        directory.workspaceSummaries.map { summary ->
                             if (summary.id == refreshed.workspace.id) {
                                 summary.copy(
                                     title = refreshed.workspace.title,
@@ -2565,56 +2623,56 @@ fun WorkspaceScreen(
                                 summary
                             }
                         }
-                    selectedIds =
-                        selectedIds.filterTo(mutableSetOf()) {
+                    sel.selectedIds =
+                        sel.selectedIds.filterTo(mutableSetOf()) {
                             refreshed.workspace.objects.containsKey(it)
                         }
-                    selectedRelationId =
-                        selectedRelationId?.takeIf {
+                    sel.selectedRelationId =
+                        sel.selectedRelationId?.takeIf {
                             refreshed.workspace.relations.containsKey(it)
                         }
-                    nextNodeNumber = max(nextNodeNumber, refreshed.workspace.objects.size + 1)
-                    workspaceDeleteArmed = false
-                    statusMessage = Strings.status.receivedRemoteChangesUndoHistory()
+                    sel.nextNodeNumber = max(sel.nextNodeNumber, refreshed.workspace.objects.size + 1)
+                    directory.workspaceDeleteArmed = false
+                    sync.statusMessage = Strings.status.receivedRemoteChangesUndoHistory()
                 } else if (consecutiveFailures >= 3 && remoteCatchUpAllowed) {
-                    statusMessage = Strings.status.connectedLiveCatchUpResumed()
+                    sync.statusMessage = Strings.status.connectedLiveCatchUpResumed()
                 }
                 consecutiveFailures = 0
             } catch (error: CancellationException) {
                 throw error
             } catch (error: BackendContractException) {
-                connectionFailed = true
-                statusMessage = Strings.status.workspaceContainsContentThisApp(error.message ?: Strings.status.unsupportedProjection())
+                sync.connectionFailed = true
+                sync.statusMessage = Strings.status.workspaceContainsContentThisApp(error.message ?: Strings.status.unsupportedProjection())
             } catch (error: BackendHttpException) {
                 if (error.isWorkspaceAccessLoss) {
-                    connectionFailed = true
-                    showMembersPanel = false
-                    workspaceDeleteArmed = false
-                    memberRemoveArmed = null
-                    statusMessage = Strings.members.workspaceAccessWasRevokedOr()
+                    sync.connectionFailed = true
+                    panels.showMembersPanel = false
+                    directory.workspaceDeleteArmed = false
+                    directory.memberRemoveArmed = null
+                    sync.statusMessage = Strings.members.workspaceAccessWasRevokedOr()
                 } else {
                     consecutiveFailures += 1
                     if (consecutiveFailures == 3 && remoteCatchUpAllowed) {
-                        statusMessage = Strings.status.connectedLiveCatchUpPaused()
+                        sync.statusMessage = Strings.status.connectedLiveCatchUpPaused()
                     }
                 }
             } catch (_: Throwable) {
                 consecutiveFailures += 1
                 if (consecutiveFailures == 3 && remoteCatchUpAllowed) {
-                    statusMessage = Strings.status.connectedLiveCatchUpPaused()
+                    sync.statusMessage = Strings.status.connectedLiveCatchUpPaused()
                 }
             }
         }
     }
 
-    LaunchedEffect(repository, session?.workspace?.id, submissionQueue.first?.token) {
-        if (submissionQueue.first == null) return@LaunchedEffect
-        snapshotFlow { draftPublicationBusy }.first { !it }
-        val activeSession = session ?: return@LaunchedEffect
-        syncInProgress = true
-        statusMessage = Strings.status.savingChanges(submissionQueue.size)
+    LaunchedEffect(repository, sync.session?.workspace?.id, sync.submissionQueue.first?.token) {
+        if (sync.submissionQueue.first == null) return@LaunchedEffect
+        snapshotFlow { sync.draftPublicationBusy }.first { !it }
+        val activeSession = sync.session ?: return@LaunchedEffect
+        sync.syncInProgress = true
+        sync.statusMessage = Strings.status.savingChanges(sync.submissionQueue.size)
         try {
-            when (val step = submitNextWorkspaceChange(repository, activeSession, submissionQueue)) {
+            when (val step = submitNextWorkspaceChange(repository, activeSession, sync.submissionQueue)) {
                 WorkspaceSubmissionStep.Idle -> {
                     Unit
                 }
@@ -2623,105 +2681,105 @@ fun WorkspaceScreen(
                     step.submittedOperation?.let {
                         history = history.withCommittedMediaReferences(it, step.mediaReferenceOrigins)
                     }
-                    session = step.session
-                    submissionQueue = submissionQueue.accept(step.acceptedToken)
-                    statusMessage =
-                        if (submissionQueue.isEmpty) {
+                    sync.session = step.session
+                    sync.submissionQueue = sync.submissionQueue.accept(step.acceptedToken)
+                    sync.statusMessage =
+                        if (sync.submissionQueue.isEmpty) {
                             if (repository.isLocalOnly) Strings.localStorage.saved() else Strings.status.connectedLiveCatchUpAllChanges()
                         } else {
-                            Strings.status.savingChanges(submissionQueue.size)
+                            Strings.status.savingChanges(sync.submissionQueue.size)
                         }
                 }
 
                 is WorkspaceSubmissionStep.Conflict -> {
-                    session = step.session
+                    sync.session = step.session
                     history = WorkspaceHistory(step.session.workspace)
-                    submissionQueue = submissionQueue.clear()
-                    selectedIds = emptySet()
-                    selectedRelationId = null
-                    editingId = null
-                    pendingNewNode = null
-                    dragPreviews = emptyMap()
-                    transformPreviews = emptyMap()
-                    connectionDragPreview = null
-                    alignmentGuides = AlignmentGuides()
-                    statusMessage = Strings.status.updatedFromServerUnconfirmedLocal()
+                    sync.submissionQueue = sync.submissionQueue.clear()
+                    sel.selectedIds = emptySet()
+                    sel.selectedRelationId = null
+                    sel.editingId = null
+                    sel.pendingNewNode = null
+                    sel.dragPreviews = emptyMap()
+                    sel.transformPreviews = emptyMap()
+                    sel.connectionDragPreview = null
+                    sel.alignmentGuides = AlignmentGuides()
+                    sync.statusMessage = Strings.status.updatedFromServerUnconfirmedLocal()
                 }
 
                 is WorkspaceSubmissionStep.Recovered -> {
-                    session = step.session
+                    sync.session = step.session
                     history = WorkspaceHistory(step.session.workspace)
-                    submissionQueue = submissionQueue.clear()
-                    connectionFailed = false
-                    selectedIds = emptySet()
-                    selectedRelationId = null
-                    editingId = null
-                    pendingNewNode = null
-                    dragPreviews = emptyMap()
-                    transformPreviews = emptyMap()
-                    connectionDragPreview = null
-                    alignmentGuides = AlignmentGuides()
-                    statusMessage = Strings.status.saveResponseFailedReconciledWith()
+                    sync.submissionQueue = sync.submissionQueue.clear()
+                    sync.connectionFailed = false
+                    sel.selectedIds = emptySet()
+                    sel.selectedRelationId = null
+                    sel.editingId = null
+                    sel.pendingNewNode = null
+                    sel.dragPreviews = emptyMap()
+                    sel.transformPreviews = emptyMap()
+                    sel.connectionDragPreview = null
+                    sel.alignmentGuides = AlignmentGuides()
+                    sync.statusMessage = Strings.status.saveResponseFailedReconciledWith()
                 }
 
                 is WorkspaceSubmissionStep.Failed -> {
-                    session = step.session
+                    sync.session = step.session
                     history = WorkspaceHistory(step.session.workspace)
-                    submissionQueue = submissionQueue.clear()
-                    connectionFailed = requiresWorkspaceReconnectAfterFailedSubmission(step.submitError, step.refreshError)
-                    selectedIds = emptySet()
-                    selectedRelationId = null
-                    editingId = null
-                    pendingNewNode = null
-                    dragPreviews = emptyMap()
-                    transformPreviews = emptyMap()
-                    connectionDragPreview = null
-                    alignmentGuides = AlignmentGuides()
-                    statusMessage =
+                    sync.submissionQueue = sync.submissionQueue.clear()
+                    sync.connectionFailed = requiresWorkspaceReconnectAfterFailedSubmission(step.submitError, step.refreshError)
+                    sel.selectedIds = emptySet()
+                    sel.selectedRelationId = null
+                    sel.editingId = null
+                    sel.pendingNewNode = null
+                    sel.dragPreviews = emptyMap()
+                    sel.transformPreviews = emptyMap()
+                    sel.connectionDragPreview = null
+                    sel.alignmentGuides = AlignmentGuides()
+                    sync.statusMessage =
                         Strings.status.saveFailedUnconfirmedChangesReverted(
                             (step.submitError.message ?: Strings.common.unknownError()).take(180),
                         )
                 }
             }
         } finally {
-            syncInProgress = false
+            sync.syncInProgress = false
         }
     }
 
     fun publishRetainedHistory(result: HistoryResult, operation: WorkspaceOperation) {
         history = result.history
-        workspaceDeleteArmed = false
-        submissionQueue = submissionQueue.enqueue(operation, result.history.workspace)
-        statusMessage = Strings.status.queuedChanges(submissionQueue.size)
+        directory.workspaceDeleteArmed = false
+        sync.submissionQueue = sync.submissionQueue.enqueue(operation, result.history.workspace)
+        sync.statusMessage = Strings.status.queuedChanges(sync.submissionQueue.size)
     }
 
     fun withinAtomicOperationBudget(operation: WorkspaceOperation): Boolean {
         val limit = repository.maximumAtomicOperations ?: return true
         val count = repository.submissionOperationCount(operation)
         if (count == null || count !in 1..limit) {
-            statusMessage = Strings.status.atomicOperationLimit(count ?: "—", limit)
+            sync.statusMessage = Strings.status.atomicOperationLimit(count ?: "—", limit)
             return false
         }
         return true
     }
 
     fun synchronize(result: HistoryResult): Boolean {
-        if (draftPublicationBusy) return false
+        if (sync.draftPublicationBusy) return false
         val operation = result.appliedOperation
-        if (!result.succeeded || operation == null || session == null) {
-            statusMessage = if (result.succeeded) statusMessage else Strings.status.thatChangeCouldNotBe()
+        if (!result.succeeded || operation == null || sync.session == null) {
+            sync.statusMessage = if (result.succeeded) sync.statusMessage else Strings.status.thatChangeCouldNotBe()
             return false
         }
         if (!withinAtomicOperationBudget(operation)) return false
         if (!repository.supportsExternalMedia && result.history.workspace.objects.values.any { it is cg.creamgod.boarderless.domain.model.ExternalMediaNode }) {
-            statusMessage = Strings.giphy.unsupportedWorkspace()
+            sync.statusMessage = Strings.giphy.unsupportedWorkspace()
             return false
         }
         try {
-            repository.retainHistoryDraft(checkNotNull(session), history.workspace, operation,
+            repository.retainHistoryDraft(checkNotNull(sync.session), history.workspace, operation,
                 cg.creamgod.boarderless.domain.history.WorkspaceHistoryIntent.Edit, history)
         } catch (_: Exception) {
-            statusMessage = Strings.status.pendingDraftSaveFailed()
+            sync.statusMessage = Strings.status.pendingDraftSaveFailed()
             return false
         }
         publishRetainedHistory(result, operation)
@@ -2731,43 +2789,43 @@ fun WorkspaceScreen(
     suspend fun synchronizeAwaited(
         result: HistoryResult,
         beforeHistory: WorkspaceHistory = history,
-        ownerSession: WorkspaceSession? = session,
+        ownerSession: WorkspaceSession? = sync.session,
         intent: cg.creamgod.boarderless.domain.history.WorkspaceHistoryIntent = cg.creamgod.boarderless.domain.history.WorkspaceHistoryIntent.Edit,
     ): Boolean {
         val owner = ownerSession ?: return false
-        if (connectionFailed || workspaceSwitchInProgress || draftPublicationBusy) return false
-        if (repository.awaitsDraftPublication && (syncInProgress || !submissionQueue.isEmpty)) return false
+        if (sync.connectionFailed || directory.workspaceSwitchInProgress || sync.draftPublicationBusy) return false
+        if (repository.awaitsDraftPublication && (sync.syncInProgress || !sync.submissionQueue.isEmpty)) return false
         val before = beforeHistory
         val operation = result.appliedOperation ?: return false
         if (!withinAtomicOperationBudget(operation)) return false
         if (!result.succeeded || (!repository.supportsExternalMedia && result.history.workspace.objects.values.any {
                 it is cg.creamgod.boarderless.domain.model.ExternalMediaNode
             })) return false
-        draftPublicationBusy = true
-        statusMessage = Strings.status.savingChanges(submissionQueue.size + 1)
+        sync.draftPublicationBusy = true
+        sync.statusMessage = Strings.status.savingChanges(sync.submissionQueue.size + 1)
         try {
             return when (awaitDraftPublication(repository, owner, before, result, readLive = {
-                DraftPublicationLive(session, history, !connectionFailed && !workspaceSwitchInProgress &&
-                    pendingRecovery == null && pendingDraftRecovery == null && !pendingRecoveryBusy)
+                DraftPublicationLive(sync.session, history, !sync.connectionFailed && !directory.workspaceSwitchInProgress &&
+                    sync.pendingRecovery == null && sync.pendingDraftRecovery == null && !sync.pendingRecoveryBusy)
             }, intent = intent)) {
                 DraftPublicationOutcome.Ready -> { publishRetainedHistory(result, operation); true }
                 DraftPublicationOutcome.Unconfirmed -> {
-                    statusMessage = Strings.status.awaitedDraftSaveUnconfirmed()
+                    sync.statusMessage = Strings.status.awaitedDraftSaveUnconfirmed()
                     false
                 }
                 DraftPublicationOutcome.ScopeChanged -> {
-                    statusMessage = Strings.status.awaitedDraftScopeChanged()
+                    sync.statusMessage = Strings.status.awaitedDraftScopeChanged()
                     false
                 }
                 DraftPublicationOutcome.Rejected -> false
             }
-        } finally { draftPublicationBusy = false }
+        } finally { sync.draftPublicationBusy = false }
     }
 
     suspend fun executeAwaited(operation: WorkspaceOperation): Boolean = synchronizeAwaited(history.execute(operation))
 
     fun execute(operation: WorkspaceOperation): Boolean {
-        if (session == null || connectionFailed) return false
+        if (sync.session == null || sync.connectionFailed) return false
         val result = history.execute(operation)
         return synchronize(result)
     }
@@ -2777,8 +2835,8 @@ fun WorkspaceScreen(
             if (execute(operation)) onSaved() else onFailed()
             return
         }
-        val owner = session ?: run { onFailed(); return }
-        if (connectionFailed || workspaceSwitchInProgress || draftPublicationBusy || syncInProgress || !submissionQueue.isEmpty) {
+        val owner = sync.session ?: run { onFailed(); return }
+        if (sync.connectionFailed || directory.workspaceSwitchInProgress || sync.draftPublicationBusy || sync.syncInProgress || !sync.submissionQueue.isEmpty) {
             onFailed()
             return
         }
@@ -2786,8 +2844,8 @@ fun WorkspaceScreen(
         val result = before.execute(operation)
         uiScope.launch {
             if (synchronizeAwaited(result, before, owner)) onSaved()
-            else if (session?.userId == owner.userId && session?.clientId == owner.clientId &&
-                session?.workspace?.id == owner.workspace.id && history == before) onFailed()
+            else if (sync.session?.userId == owner.userId && sync.session?.clientId == owner.clientId &&
+                sync.session?.workspace?.id == owner.workspace.id && history == before) onFailed()
         }
     }
 
@@ -2795,14 +2853,14 @@ fun WorkspaceScreen(
         screenPosition: Vec2,
         shape: NodeShape? = null,
     ) {
-        if (inputBlocked || pendingNewNode != null) return
-        val preferredShape = shape ?: defaultNodeShape
+        if (inputBlocked || sel.pendingNewNode != null) return
+        val preferredShape = shape ?: prefs.defaultNodeShape
         val resolvedShape = preferredShape.takeIf { it in repository.supportedNodeShapes }
             ?: NodeShape.RoundedRectangle.takeIf { it in repository.supportedNodeShapes }
             ?: repository.supportedNodeShapes.firstOrNull()
             ?: NodeShape.RoundedRectangle
         val id = CanvasObjectId(randomUuid())
-        nextNodeNumber += 1
+        sel.nextNodeNumber += 1
         val worldPosition = viewport.screenToWorld(screenPosition)
         val node =
             TextNode(
@@ -2813,43 +2871,43 @@ fun WorkspaceScreen(
                         size = CanvasSize(width = 260f * density, height = 132f * density),
                     ),
                 text = "",
-                zIndex = nextNodeNumber.toLong(),
+                zIndex = sel.nextNodeNumber.toLong(),
                 shape = resolvedShape,
-                textPlacement = defaultNodeTextPlacement,
+                textPlacement = prefs.defaultNodeTextPlacement,
             )
-        pendingNewNode = node
-        multiSelectionMode = false
-        selectedIds = setOf(id)
-        selectedRelationId = null
-        editingId = id
-        statusMessage = Strings.status.draftingThoughtNotSavedYet()
+        sel.pendingNewNode = node
+        sel.multiSelectionMode = false
+        sel.selectedIds = setOf(id)
+        sel.selectedRelationId = null
+        sel.editingId = id
+        sync.statusMessage = Strings.status.draftingThoughtNotSavedYet()
     }
 
     fun addTextNodeAtCenter(shape: NodeShape? = null) {
         addTextNode(
             Vec2(
-                x = canvasSize.width / 2f - 130f * density * viewport.zoom,
-                y = canvasSize.height / 2f - 66f * density * viewport.zoom,
+                x = sel.canvasSize.width / 2f - 130f * density * viewport.zoom,
+                y = sel.canvasSize.height / 2f - 66f * density * viewport.zoom,
             ),
             shape = shape,
         )
     }
 
     fun checkRecoveredMedia(assetId: String) {
-        val opened = session ?: return
-        if (mediaImportBusy || assetId.isBlank()) return
-        mediaImportBusy = true
-        mediaImportLabel = Strings.media.checkingAsset()
+        val opened = sync.session ?: return
+        if (dialogs.mediaImportBusy || assetId.isBlank()) return
+        dialogs.mediaImportBusy = true
+        dialogs.mediaImportLabel = Strings.media.checkingAsset()
         val insertionJob =
             uiScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 try {
                     val asset = awaitActiveMediaRead { repository.getAsset(opened, assetId) }
                     val recovered = recoveredMediaAssetForSession(opened, latestSession, assetId, asset) ?: return@launch
                     // An older list request must not overwrite the explicit, newer per-ID read.
-                    workspaceAssetsLoadEpoch++
-                    workspaceAssetsLoading = false
-                    workspaceAssetsUnavailable = false
-                    workspaceAssets = workspaceAssets + (recovered.id to recovered)
+                    directory.workspaceAssetsLoadEpoch++
+                    directory.workspaceAssetsLoading = false
+                    directory.workspaceAssetsUnavailable = false
+                    directory.workspaceAssets = directory.workspaceAssets + (recovered.id to recovered)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: Exception) {
@@ -2857,25 +2915,25 @@ fun WorkspaceScreen(
                     if (current?.userId == opened.userId && current.clientId == opened.clientId &&
                         current.workspace.id == opened.workspace.id
                     ) {
-                        statusMessage = Strings.media.metadataUnavailable()
+                        sync.statusMessage = Strings.media.metadataUnavailable()
                     }
                 } finally {
-                    mediaImportBusy = false
-                    mediaImportJob = null
-                    mediaImportLabel = ""
+                    dialogs.mediaImportBusy = false
+                    dialogs.mediaImportJob = null
+                    dialogs.mediaImportLabel = ""
                 }
             }
     }
 
     fun insertStoredMedia(entry: MediaAssetLibraryEntry) {
-        val openedSession = session ?: return
-        if (inputBlocked || !workspaceChangeAllowed || connectionFailed || !entry.insertable) return
+        val openedSession = sync.session ?: return
+        if (inputBlocked || !workspaceChangeAllowed || sync.connectionFailed || !entry.insertable) return
         fun originalMediaScope(): Boolean = latestSession?.let {
             it.userId == openedSession.userId && it.clientId == openedSession.clientId &&
                 it.workspace.id == openedSession.workspace.id
         } == true
-        mediaImportBusy = true
-        mediaImportLabel = Strings.media.checkingAsset()
+        dialogs.mediaImportBusy = true
+        dialogs.mediaImportLabel = Strings.media.checkingAsset()
         val insertionJob =
             uiScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 var publicationAttempted = false
@@ -2883,16 +2941,16 @@ fun WorkspaceScreen(
                     val asset = awaitActiveMediaRead { repository.getAsset(openedSession, entry.asset.id) }
                     coroutineContext.ensureActive()
                     val current = latestSession
-                    if (!canInsertMediaInSession(openedSession, current, connectionFailed)) return@launch
+                    if (!canInsertMediaInSession(openedSession, current, sync.connectionFailed)) return@launch
                     checkNotNull(current)
                     require(asset.id == entry.asset.id && asset.workspaceId == current.workspace.id)
-                    workspaceAssets = workspaceAssets + (asset.id to asset)
+                    directory.workspaceAssets = directory.workspaceAssets + (asset.id to asset)
                     val node =
                         mediaNodeFromReadyAsset(
                             asset,
                             current.workspace.id,
                             CanvasObjectId(randomUuid()),
-                            viewport.screenToWorld(Vec2(canvasSize.width / 2f, canvasSize.height / 2f)),
+                            viewport.screenToWorld(Vec2(sel.canvasSize.width / 2f, sel.canvasSize.height / 2f)),
                             density,
                             (
                                 history.workspace.objects.values
@@ -2907,58 +2965,58 @@ fun WorkspaceScreen(
                     val inserted = executeAwaited(CreateObjectsOperation("reuse-media-${node.id.value}", listOf(node)))
                     if (originalMediaScope()) {
                         if (inserted) {
-                            selectedIds = setOf(node.id)
-                            selectedRelationId = null
-                            multiSelectionMode = false
+                            sel.selectedIds = setOf(node.id)
+                            sel.selectedRelationId = null
+                            sel.multiSelectionMode = false
                         } else {
-                            statusMessage = Strings.media.assetInsertUnconfirmed()
+                            sync.statusMessage = Strings.media.assetInsertUnconfirmed()
                         }
                     }
                 } catch (
                     error: CancellationException,
                 ) {
-                    if (publicationAttempted && originalMediaScope()) statusMessage = Strings.media.assetInsertUnconfirmed()
+                    if (publicationAttempted && originalMediaScope()) sync.statusMessage = Strings.media.assetInsertUnconfirmed()
                     throw error
                 } catch (_: Exception) {
-                    if (originalMediaScope()) statusMessage = if (publicationAttempted) Strings.media.assetInsertUnconfirmed()
+                    if (originalMediaScope()) sync.statusMessage = if (publicationAttempted) Strings.media.assetInsertUnconfirmed()
                         else Strings.media.assetInsertFailed()
                 } finally {
                     // A late callback from a cancelled read must not clear another import's UI.
-                    if (mediaImportJob === coroutineContext[Job]) {
-                        mediaImportBusy = false
-                        mediaImportJob = null
-                        mediaImportLabel = ""
+                    if (dialogs.mediaImportJob === coroutineContext[Job]) {
+                        dialogs.mediaImportBusy = false
+                        dialogs.mediaImportJob = null
+                        dialogs.mediaImportLabel = ""
                     }
                 }
             }
         // Install ownership before a local/in-memory GET can complete synchronously.
-        mediaImportJob = insertionJob
+        dialogs.mediaImportJob = insertionJob
         insertionJob.start()
     }
 
     fun startMediaImport() {
         val picker = mediaImportRuntime.selectSource ?: return
-        val importSession = session ?: return
+        val importSession = sync.session ?: return
         if (inputBlocked || !workspaceChangeAllowed) return
         if (!repository.isLocalOnly) {
-            if (preparedMediaController != null) return
+            if (preparedMedia.preparedMediaController != null) return
             try {
-                preparedMediaController = repository.preparedMediaImport(importSession) {
+                preparedMedia.preparedMediaController = repository.preparedMediaImport(importSession) {
                     latestSession?.let {
                         it.userId == importSession.userId && it.clientId == importSession.clientId &&
                             it.workspace.id == importSession.workspace.id && it.canEditContent
-                    } == true && !connectionFailed
+                    } == true && !sync.connectionFailed
                 }
-                if (preparedMediaController == null) statusMessage = Strings.media.v2Unavailable()
-            } catch (_: Exception) { statusMessage = Strings.media.v2Unavailable() }
+                if (preparedMedia.preparedMediaController == null) sync.statusMessage = Strings.media.v2Unavailable()
+            } catch (_: Exception) { sync.statusMessage = Strings.media.v2Unavailable() }
             // Server imports must not silently fall back to non-durable v1 prepare.
             return
         }
         val gateway = assetGateway ?: return
-        workspaceDeleteArmed = false
-        mediaImportBusy = true
-        mediaImportLabel = Strings.media.selecting()
-        mediaImportJob =
+        directory.workspaceDeleteArmed = false
+        dialogs.mediaImportBusy = true
+        dialogs.mediaImportLabel = Strings.media.selecting()
+        dialogs.mediaImportJob =
             uiScope.launch {
                 var selectedSource: AssetTransferSource? = null
                 var recoveryAssetId: String? = null
@@ -2979,13 +3037,13 @@ fun WorkspaceScreen(
                             }
                         }
                     } finally { mediaRecoveryWriteMutex.unlock() }
-                    if (currentImportScope()) mediaRecoveryRevision++
+                    if (currentImportScope()) dialogs.mediaRecoveryRevision++
                 }
                 try {
                     val source = picker()
                     selectedSource = source
                     if (source == null) {
-                        if (currentImportScope()) statusMessage = Strings.media.importCancelled()
+                        if (currentImportScope()) sync.statusMessage = Strings.media.importCancelled()
                         return@launch
                     }
                     val imported =
@@ -3021,17 +3079,17 @@ fun WorkspaceScreen(
                                         Strings.media.importRecoveryRequired(stage.assetId)
                                     }
                                 }
-                            if (currentImportScope()) mediaImportLabel = label
+                            if (currentImportScope()) dialogs.mediaImportLabel = label
                         }
                     coroutineContext.ensureActive()
                     val current = latestSession
-                    if (!canInsertMediaInSession(importSession, current, connectionFailed)) {
-                        if (currentImportScope()) statusMessage = Strings.media.importNotInserted()
+                    if (!canInsertMediaInSession(importSession, current, sync.connectionFailed)) {
+                        if (currentImportScope()) sync.statusMessage = Strings.media.importNotInserted()
                         return@launch
                     }
                     checkNotNull(current)
                     val asset = imported.asset
-                    val center = viewport.screenToWorld(Vec2(canvasSize.width / 2f, canvasSize.height / 2f))
+                    val center = viewport.screenToWorld(Vec2(sel.canvasSize.width / 2f, sel.canvasSize.height / 2f))
                     val node =
                         mediaNodeFromReadyAsset(
                             asset,
@@ -3046,79 +3104,79 @@ fun WorkspaceScreen(
                             source.displayName,
                             imported.thumbnailAssetId ?: asset.thumbnailAssetId,
                         )
-                    workspaceAssets = workspaceAssets + (asset.id to asset)
+                    directory.workspaceAssets = directory.workspaceAssets + (asset.id to asset)
                     if (executeAwaited(CreateObjectsOperation("import-${node.id.value}", listOf(node)))) {
-                        selectedIds = setOf(node.id)
-                        selectedRelationId = null
-                        multiSelectionMode = false
+                        sel.selectedIds = setOf(node.id)
+                        sel.selectedRelationId = null
+                        sel.multiSelectionMode = false
                     } else {
-                        statusMessage = Strings.media.importNotInserted()
+                        sync.statusMessage = Strings.media.importNotInserted()
                     }
                 } catch (error: CancellationException) {
                     if (currentImportScope()) {
-                        statusMessage =
+                        sync.statusMessage =
                             recoveryAssetId?.let { Strings.media.importRecoveryRequired(it) } ?: Strings.media.importCancelled()
                     }
                     throw error
                 } catch (_: AssetTransferUnavailableException) {
                     if (currentImportScope()) {
-                        statusMessage =
+                        sync.statusMessage =
                             recoveryAssetId?.let { Strings.media.importRecoveryRequired(it) } ?: Strings.media.transferUnavailable()
                     }
                 } catch (error: Exception) {
                     if (currentImportScope()) {
-                        statusMessage = recoveryAssetId?.let { Strings.media.importRecoveryRequired(it) }
+                        sync.statusMessage = recoveryAssetId?.let { Strings.media.importRecoveryRequired(it) }
                             ?: mediaImportFailure(error, lastImportStage).message()
                     }
                 } finally {
-                    if (recoveryAssetId != null && currentImportScope()) workspaceAssetsRefreshAttempt++
+                    if (recoveryAssetId != null && currentImportScope()) directory.workspaceAssetsRefreshAttempt++
                     withContext(NonCancellable) {
                         runCatching { selectedSource?.release() }
                     }
-                    mediaImportBusy = false
-                    mediaImportJob = null
-                    mediaImportLabel = ""
+                    dialogs.mediaImportBusy = false
+                    dialogs.mediaImportJob = null
+                    dialogs.mediaImportLabel = ""
                 }
             }
     }
 
     fun startEditingSelectedNode(): Boolean {
         val node =
-            selectedIds
+            sel.selectedIds
                 .singleOrNull()
                 ?.let(history.workspace::objectById) as? TextNode
                 ?: return false
         if (node.locked || inputBlocked) return false
-        selectedRelationId = null
-        compactInspectorExpanded = false
-        multiSelectionMode = false
-        editingId = node.id
+        sel.selectedRelationId = null
+        panels.compactInspectorExpanded = false
+        sel.multiSelectionMode = false
+        sel.editingId = node.id
         return true
     }
 
     suspend fun awaitHistoryPublicationTurn(owner: WorkspaceSession): Boolean {
         if (repository.awaitsDraftPublication || repository.awaitsHistoryCommit) {
             snapshotFlow {
-                (!syncInProgress && submissionQueue.isEmpty && !draftPublicationBusy) || connectionFailed ||
-                    session?.userId != owner.userId || session?.clientId != owner.clientId || session?.workspace?.id != owner.workspace.id
+                (!sync.syncInProgress && sync.submissionQueue.isEmpty && !sync.draftPublicationBusy) || sync.connectionFailed ||
+                    sync.session?.userId != owner.userId || sync.session?.clientId != owner.clientId || sync.session?.workspace?.id != owner.workspace.id
             }.first { it }
         }
-        return !connectionFailed && !workspaceSwitchInProgress && !draftPublicationBusy &&
-            session?.userId == owner.userId && session?.clientId == owner.clientId && session?.workspace?.id == owner.workspace.id
+        return !sync.connectionFailed && !directory.workspaceSwitchInProgress && !sync.draftPublicationBusy &&
+            sync.session?.userId == owner.userId && sync.session?.clientId == owner.clientId && sync.session?.workspace?.id == owner.workspace.id
     }
 
     fun clearHistorySelection() {
-        selectedIds = emptySet()
-        selectedRelationId = null
-        editingId = null
-        dragPreviews = emptyMap()
-        transformPreviews = emptyMap()
-        alignmentGuides = AlignmentGuides()
+        sel.selectedIds = emptySet()
+        sel.selectedRelationId = null
+        sel.editingId = null
+        sel.dragPreviews = emptyMap()
+        sel.transformPreviews = emptyMap()
+        sel.alignmentGuides = AlignmentGuides()
     }
 
     fun undo() {
         if (inputBlocked || !history.canUndo) return
-        val owner = session ?: return
+        val owner = sync.session ?: return
         uiScope.launch {
             if (awaitHistoryPublicationTurn(owner) && history.canUndo && synchronizeAwaited(history.undo(remoteRestoration = true),
                     intent = cg.creamgod.boarderless.domain.history.WorkspaceHistoryIntent.Undo)) {
@@ -3129,7 +3187,7 @@ fun WorkspaceScreen(
 
     fun redo() {
         if (inputBlocked || !history.canRedo) return
-        val owner = session ?: return
+        val owner = sync.session ?: return
         uiScope.launch {
             if (awaitHistoryPublicationTurn(owner) && history.canRedo && synchronizeAwaited(history.redo(remoteRestoration = true),
                     intent = cg.creamgod.boarderless.domain.history.WorkspaceHistoryIntent.Redo)) {
@@ -3140,24 +3198,24 @@ fun WorkspaceScreen(
 
     fun deleteSelection() {
         if (inputBlocked) return
-        selectedRelationId?.let { relationId ->
+        sel.selectedRelationId?.let { relationId ->
             history.workspace.relationById(relationId)?.let { relation ->
                 dispatchOperation(DeleteRelationsOperation("delete-relation-${relation.id.value}", listOf(relation)),
-                    onSaved = { selectedRelationId = null })
+                    onSaved = { sel.selectedRelationId = null })
             }
             return
         }
         val selectedGroupIds =
-            selectedIds.filterTo(mutableSetOf()) {
+            sel.selectedIds.filterTo(mutableSetOf()) {
                 history.workspace.objectById(it) is GroupFrame
             }
-        val effectiveIds = selectedIds + descendantObjectIds(history.workspace, selectedGroupIds)
+        val effectiveIds = sel.selectedIds + descendantObjectIds(history.workspace, selectedGroupIds)
         val selectedObjects =
             effectiveIds
                 .mapNotNull(history.workspace::objectById)
                 .sortedBy { if (it is GroupFrame) 0 else 1 }
         if (selectedObjects.any { it.locked }) {
-            statusMessage = Strings.status.unlockSelectedObjectsBeforeDeleting()
+            sync.statusMessage = Strings.status.unlockSelectedObjectsBeforeDeleting()
             return
         }
         if (selectedObjects.isNotEmpty()) {
@@ -3181,13 +3239,13 @@ fun WorkspaceScreen(
                 }.getOrNull() ?: return
             dispatchOperation(operation, onSaved = ::clearHistorySelection)
         } else {
-            selectedIds = emptySet()
-            editingId = null
+            sel.selectedIds = emptySet()
+            sel.editingId = null
         }
     }
 
     fun updateSelectedRelation(update: (RelationAttributes) -> RelationAttributes) {
-        val relation = selectedRelationId?.let(history.workspace::relationById) ?: return
+        val relation = sel.selectedRelationId?.let(history.workspace::relationById) ?: return
         val before =
             RelationAttributes(
                 direction = relation.direction,
@@ -3212,26 +3270,26 @@ fun WorkspaceScreen(
     fun fitContent() {
         val bounds = canvasObjectBounds(history.workspace.objects.values)
         viewport =
-            if (bounds == null || canvasSize == IntSize.Zero) {
+            if (bounds == null || sel.canvasSize == IntSize.Zero) {
                 Viewport(pan = Vec2(120f * density, 96f * density))
             } else {
                 viewport.fit(
                     worldTopLeft = bounds.topLeft,
                     worldBottomRight = bounds.bottomRight,
-                    screenSize = CanvasSize(canvasSize.width.toFloat(), canvasSize.height.toFloat()),
+                    screenSize = CanvasSize(sel.canvasSize.width.toFloat(), sel.canvasSize.height.toFloat()),
                     padding = 64f * density,
                 )
             }
     }
 
     fun zoomCanvas(factor: Float) {
-        if (canvasSize == IntSize.Zero) return
-        val screenCenter = Vec2(canvasSize.width / 2f, canvasSize.height / 2f)
+        if (sel.canvasSize == IntSize.Zero) return
+        val screenCenter = Vec2(sel.canvasSize.width / 2f, sel.canvasSize.height / 2f)
         viewport = viewport.zoomAt(screenCenter, factor)
     }
 
     fun resetCanvasZoom() {
-        if (canvasSize == IntSize.Zero) return
+        if (sel.canvasSize == IntSize.Zero) return
         zoomCanvas(1f / viewport.zoom)
     }
 
@@ -3240,7 +3298,7 @@ fun WorkspaceScreen(
         update: (node: TextNode, index: Int) -> TextNodeAttributes,
     ) {
         val nodes =
-            selectedIds
+            sel.selectedIds
                 .mapNotNull { history.workspace.objectById(it) as? TextNode }
                 .sortedBy { it.zIndex }
         val changes =
@@ -3264,7 +3322,7 @@ fun WorkspaceScreen(
         update: (group: GroupFrame, index: Int) -> GroupFrameAttributes,
     ) {
         val groups =
-            selectedIds
+            sel.selectedIds
                 .mapNotNull { history.workspace.objectById(it) as? GroupFrame }
                 .sortedBy { it.zIndex }
         val changes =
@@ -3288,7 +3346,7 @@ fun WorkspaceScreen(
         update: (node: CanvasObject, index: Int) -> MediaNodeAttributes,
     ) {
         val media =
-            selectedIds
+            sel.selectedIds
                 .mapNotNull { history.workspace.objectById(it)?.takeIf { node -> node.isMediaObject } }
                 .sortedBy { it.zIndex }
         val changes =
@@ -3312,7 +3370,7 @@ fun WorkspaceScreen(
             history.workspace.objects.values
                 .filterIsInstance<TextNode>()
         val selectedNodeIds =
-            selectedIds.filterTo(mutableSetOf()) { id ->
+            sel.selectedIds.filterTo(mutableSetOf()) { id ->
                 history.workspace.objectById(id) is TextNode
             }
         val updates = layerZIndexUpdates(nodes, selectedNodeIds, move)
@@ -3341,7 +3399,7 @@ fun WorkspaceScreen(
             history.workspace.objects.values
                 .filterIsInstance<GroupFrame>()
         val selectedGroupIds =
-            selectedIds.filterTo(mutableSetOf()) { id ->
+            sel.selectedIds.filterTo(mutableSetOf()) { id ->
                 history.workspace.objectById(id) is GroupFrame
             }
         val updates = layerZIndexUpdates(groups, selectedGroupIds, move)
@@ -3370,7 +3428,7 @@ fun WorkspaceScreen(
             history.workspace.objects.values
                 .filter { it.isMediaObject }
         val selectedMediaIds =
-            selectedIds.filterTo(mutableSetOf()) { id ->
+            sel.selectedIds.filterTo(mutableSetOf()) { id ->
                 history.workspace.objectById(id)?.isMediaObject == true
             }
         val updates = layerZIndexUpdates(media, selectedMediaIds, move)
@@ -3399,7 +3457,7 @@ fun WorkspaceScreen(
         update: (Map<CanvasObjectId, CanvasTransform>) -> Map<CanvasObjectId, CanvasTransform>,
     ) {
         val nodesById =
-            selectedIds
+            sel.selectedIds
                 .mapNotNull { id ->
                     val node = history.workspace.objectById(id) as? TextNode ?: return@mapNotNull null
                     if (node.locked) null else node.id to node
@@ -3433,7 +3491,7 @@ fun WorkspaceScreen(
                 it.sourceObjectId == source.id && it.targetObjectId == target.id && it.intent == intent
             }
         if (duplicate && !repository.supportsRelationGeometry) {
-            statusMessage = Strings.status.thoseNodesAlreadyHaveConnection(relationIntentLabel(intent).lowercase())
+            sync.statusMessage = Strings.status.thoseNodesAlreadyHaveConnection(relationIntentLabel(intent).lowercase())
             return
         }
         val relationId = RelationId(randomUuid())
@@ -3457,9 +3515,9 @@ fun WorkspaceScreen(
 
     fun createSelectedSelfLoop() {
         if (!repository.supportsRelationGeometry || inputBlocked) return
-        val node = selectedIds.singleOrNull()?.let(history.workspace::objectById) ?: return
+        val node = sel.selectedIds.singleOrNull()?.let(history.workspace::objectById) ?: return
         if (!relationEndpointsUnlocked(history.workspace, node.id, node.id)) {
-            statusMessage = Strings.relationGeometry.lockedHint()
+            sync.statusMessage = Strings.relationGeometry.lockedHint()
             return
         }
         if (node !in
@@ -3491,8 +3549,8 @@ fun WorkspaceScreen(
             )
         if (runCatching { relationWorldRoute(relation, history.workspace.objects) }.getOrNull() == null) return
         dispatchOperation(CreateRelationsOperation(randomUuid(), listOf(relation)), onSaved = {
-            selectedRelationId = relation.id
-            selectedIds = emptySet()
+            sel.selectedRelationId = relation.id
+            sel.selectedIds = emptySet()
         })
     }
 
@@ -3501,10 +3559,10 @@ fun WorkspaceScreen(
         geometry: cg.creamgod.boarderless.domain.model.RelationGeometry,
     ) {
         if (!relationEndpointsUnlocked(history.workspace, original.sourceObjectId, original.targetObjectId)) {
-            statusMessage = Strings.relationGeometry.lockedHint()
+            sync.statusMessage = Strings.relationGeometry.lockedHint()
             return
         }
-        if (!repository.supportsRelationGeometry || inputBlocked || selectedRelationId != original.id ||
+        if (!repository.supportsRelationGeometry || inputBlocked || sel.selectedRelationId != original.id ||
             history.workspace.relations[original.id] != original
         ) {
             return
@@ -3521,33 +3579,33 @@ fun WorkspaceScreen(
         direction: RelationDirection,
     ) {
         val nodes =
-            selectedIds
+            sel.selectedIds
                 .mapNotNull { history.workspace.objectById(it) }
                 .connectableNodes()
                 .sortedBy { it.zIndex }
         if (nodes.size != 2) return
         connectNodes(nodes[0], nodes[1], intent, direction) { relationId ->
-            selectedIds = emptySet()
-            selectedRelationId = relationId
+            sel.selectedIds = emptySet()
+            sel.selectedRelationId = relationId
         }
     }
 
-    fun selectionClipboardPayload(): ClipboardPayload? = workspaceClipboardPayload(history.workspace, selectedIds)
+    fun selectionClipboardPayload(): ClipboardPayload? = workspaceClipboardPayload(history.workspace, sel.selectedIds)
 
     fun copySelection(): ClipboardPayload? {
         val payload = selectionClipboardPayload() ?: return null
         @Suppress("DEPRECATION")
         clipboardManager.setText(AnnotatedString(ClipboardJson.encodeToString(payload)))
         val objectCount = payload.nodes.size + payload.groups.size + payload.media.size + payload.externalMedia.size
-        statusMessage = Strings.status.copiedObjects(objectCount)
+        sync.statusMessage = Strings.status.copiedObjects(objectCount)
         return payload
     }
 
     fun cutSelection() {
         if (inputBlocked) return
         val payload = selectionClipboardPayload() ?: return
-        if (!selectionMediaAvailable(payload, session?.workspace?.id, workspaceAssets)) {
-            statusMessage = Strings.media.selectionAssetsUnavailable()
+        if (!selectionMediaAvailable(payload, sync.session?.workspace?.id, directory.workspaceAssets)) {
+            sync.statusMessage = Strings.media.selectionAssetsUnavailable()
             return
         }
         if (copySelection() != null) deleteSelection()
@@ -3559,20 +3617,20 @@ fun WorkspaceScreen(
     ) {
         if (inputBlocked) return
         if (!repository.supportsExternalMedia && payload.externalMedia.isNotEmpty()) {
-            statusMessage = Strings.giphy.unsupportedWorkspace()
+            sync.statusMessage = Strings.giphy.unsupportedWorkspace()
             return
         }
         if (!repository.supportsSequenceDiagrams && payload.sequenceDiagrams.isNotEmpty()) {
-            statusMessage = Strings.sequence.unavailable()
+            sync.statusMessage = Strings.sequence.unavailable()
             return
         }
         if ((!repository.supportsVectorPaths && payload.nodes.any { it.vectorPath != null }) ||
             (!repository.isLocalOnly && payload.nodes.any { it.textPlacement != null })) {
-            statusMessage = Strings.penDraft.unavailable()
+            sync.statusMessage = Strings.penDraft.unavailable()
             return
         }
         if (!repository.supportsRelationGeometry && payload.relations.any { it.geometry != null || it.sourceId == it.targetId }) {
-            statusMessage = Strings.relationGeometry.unavailable()
+            sync.statusMessage = Strings.relationGeometry.unavailable()
             return
         }
         when (validateClipboardPayload(payload)) {
@@ -3581,38 +3639,38 @@ fun WorkspaceScreen(
             }
 
             ClipboardPayloadIssue.UnsupportedVersion -> {
-                statusMessage = Strings.status.clipboardUsesUnsupportedBoarderlessVersion()
+                sync.statusMessage = Strings.status.clipboardUsesUnsupportedBoarderlessVersion()
                 return
             }
 
             ClipboardPayloadIssue.UnsupportedShape -> {
-                statusMessage = Strings.library.thisComponentUsesUnsupportedNode()
+                sync.statusMessage = Strings.library.thisComponentUsesUnsupportedNode()
                 return
             }
 
             else -> {
-                statusMessage = Strings.status.clipboardSelectionIsInvalid()
+                sync.statusMessage = Strings.status.clipboardSelectionIsInvalid()
                 return
             }
         }
-        if (!selectionMediaAvailable(payload, session?.workspace?.id, workspaceAssets)) {
-            statusMessage = Strings.media.selectionAssetsUnavailable()
+        if (!selectionMediaAvailable(payload, sync.session?.workspace?.id, directory.workspaceAssets)) {
+            sync.statusMessage = Strings.media.selectionAssetsUnavailable()
             return
         }
         val insertion = runCatching {
             prepareClipboardInsertion(payload, history.workspace, targetWorldPosition, Vec2(32f * density, 32f * density))
         }.getOrElse {
-            statusMessage = Strings.status.quickSchemeCouldNotBe()
+            sync.statusMessage = Strings.status.quickSchemeCouldNotBe()
             return
         }
-        val attempt = ClipboardPasteDraft(checkNotNull(session), history.workspace, payload, insertion)
+        val attempt = ClipboardPasteDraft(checkNotNull(sync.session), history.workspace, payload, insertion)
         dispatchOperation(insertion.operation,
             onSaved = {
-                selectedIds = insertion.selectedIds
-                selectedRelationId = null
-                editingId = null
+                sel.selectedIds = insertion.selectedIds
+                sel.selectedRelationId = null
+                sel.editingId = null
             },
-            onFailed = { pendingClipboardPaste = attempt },
+            onFailed = { scoped.pendingClipboardPaste = attempt },
         )
     }
 
@@ -3621,7 +3679,7 @@ fun WorkspaceScreen(
         @Suppress("DEPRECATION")
         val text = clipboardManager.getText()?.text
         if (text.isNullOrBlank()) {
-            statusMessage = Strings.status.clipboardIsEmpty()
+            sync.statusMessage = Strings.status.clipboardIsEmpty()
             return
         }
         val payload = runCatching {
@@ -3629,7 +3687,7 @@ fun WorkspaceScreen(
             ClipboardJson.decodeFromJsonElement(ClipboardPayload.serializer(), cg.creamgod.boarderless.data.parseStrictJsonObject(text))
         }.getOrNull()
         if (payload == null) {
-            statusMessage = Strings.status.clipboardDoesNotContainBoarderless()
+            sync.statusMessage = Strings.status.clipboardDoesNotContainBoarderless()
         } else {
             pastePayload(payload)
         }
@@ -3646,16 +3704,16 @@ fun WorkspaceScreen(
     catch (failure: Exception) { Result.failure(failure) }
 
     fun runSchemeAction(action: suspend () -> Unit): Job? {
-        if (schemesBusy || schemeTransferBusy) return null
-        schemesBusy = true
-        val epoch = ++schemeLibraryEpoch
-        schemeLibraryJob = uiScope.launch {
+        if (schemeLibrary.schemesBusy || scoped.schemeTransferBusy) return null
+        schemeLibrary.schemesBusy = true
+        val epoch = ++schemeLibrary.schemeLibraryEpoch
+        schemeLibrary.schemeLibraryJob = uiScope.launch {
             try { action() }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { statusMessage = Strings.schemes.saveUnconfirmed() }
-            finally { if (schemeLibraryEpoch == epoch) schemesBusy = false }
+            catch (_: Exception) { sync.statusMessage = Strings.schemes.saveUnconfirmed() }
+            finally { if (schemeLibrary.schemeLibraryEpoch == epoch) schemeLibrary.schemesBusy = false }
         }
-        return schemeLibraryJob
+        return schemeLibrary.schemeLibraryJob
     }
 
     suspend fun saveQuickSchemeAwaited(payload: ClipboardPayload, sourceWorkspaceId: String) {
@@ -3668,26 +3726,26 @@ fun WorkspaceScreen(
                         sourceWorkspaceId.takeIf { payload.media.isNotEmpty() },
                 )
             } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) {
-                statusMessage = Strings.schemes.saveUnconfirmed()
+                sync.statusMessage = Strings.schemes.saveUnconfirmed()
                 refreshSchemes()
                     .onSuccess {
-                        schemes = it
-                        schemesUnavailable = false
-                    }.onFailure { schemesUnavailable = true }
+                        schemeLibrary.schemes = it
+                        schemeLibrary.schemesUnavailable = false
+                    }.onFailure { schemeLibrary.schemesUnavailable = true }
                 return
             }
-        schemes =
+        schemeLibrary.schemes =
             try {
                 quickSchemeStore.list()
             } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) {
-                schemesUnavailable = true
-                statusMessage = Strings.schemes.libraryUnavailable()
+                schemeLibrary.schemesUnavailable = true
+                sync.statusMessage = Strings.schemes.libraryUnavailable()
                 return
             }
-        schemesUnavailable = false
-        selectedSchemeId = saved.id
-        schemeNameDraft = saved.name
-        statusMessage = Strings.status.saved(saved.name)
+        schemeLibrary.schemesUnavailable = false
+        schemeDrafts.selectedSchemeId = saved.id
+        schemeDrafts.schemeNameDraft = saved.name
+        sync.statusMessage = Strings.status.saved(saved.name)
     }
 
     fun saveQuickScheme() {
@@ -3700,9 +3758,9 @@ fun WorkspaceScreen(
     fun insertScheme(scheme: QuickScheme) {
         val payload = decodeQuickSchemePayload(scheme)
         if (payload == null) {
-            statusMessage = Strings.status.quickSchemeCouldNotBe()
-        } else if (!quickSchemeMediaAvailable(scheme, payload, session?.workspace?.id, workspaceAssets)) {
-            statusMessage = Strings.schemes.mediaSourceUnavailable()
+            sync.statusMessage = Strings.status.quickSchemeCouldNotBe()
+        } else if (!quickSchemeMediaAvailable(scheme, payload, sync.session?.workspace?.id, directory.workspaceAssets)) {
+            sync.statusMessage = Strings.schemes.mediaSourceUnavailable()
         } else {
             pastePayload(payload)
         }
@@ -3719,9 +3777,9 @@ fun WorkspaceScreen(
                 .toSet()
         pastePayload(component.payload, viewport.screenToWorld(screenPosition))
         if (history.workspace.objects.keys == previousIds) return false
-        statusMessage = Strings.status.inserted(entry.title)
-        runCatching { libraryRecent = libraryPreferences.recordInsertion(entry.id) }
-            .onFailure { statusMessage = Strings.library.preferencesUnavailable() }
+        sync.statusMessage = Strings.status.inserted(entry.title)
+        runCatching { prefs.libraryRecent = libraryPreferences.recordInsertion(entry.id) }
+            .onFailure { sync.statusMessage = Strings.library.preferencesUnavailable() }
         return true
     }
 
@@ -3729,27 +3787,27 @@ fun WorkspaceScreen(
         entry: ComponentLibraryEntry,
         screenPosition: Vec2,
     ) {
-        libraryDragPreview = null
+        sel.libraryDragPreview = null
         val droppedOnCanvas =
             isLibraryDropOnCanvas(
                 screenPosition = screenPosition,
-                canvasSize = CanvasSize(canvasSize.width.toFloat(), canvasSize.height.toFloat()),
+                canvasSize = CanvasSize(sel.canvasSize.width.toFloat(), sel.canvasSize.height.toFloat()),
                 density = density,
             )
         if (droppedOnCanvas) {
             insertLibraryComponent(entry, screenPosition)
         } else {
-            statusMessage = Strings.status.componentDragCancelled()
+            sync.statusMessage = Strings.status.componentDragCancelled()
         }
     }
 
     fun exportSelectedScheme() {
-        val selected = schemes.singleOrNull { it.id == selectedSchemeId } ?: return
-        if (schemeTransferBusy || incomingScheme != null || draftBackupRuntime.chooseDestination == null) return
+        val selected = schemeLibrary.schemes.singleOrNull { it.id == schemeDrafts.selectedSchemeId } ?: return
+        if (scoped.schemeTransferBusy || scoped.incomingScheme != null || draftBackupRuntime.chooseDestination == null) return
         val scopeId = draftReviewScopeId
 
-        fun current() = latestDraftReviewScopeId == scopeId && latestSession != null && !connectionFailed && !workspaceSwitchInProgress
-        schemeTransferBusy = true
+        fun current() = latestDraftReviewScopeId == scopeId && latestSession != null && !sync.connectionFailed && !directory.workspaceSwitchInProgress
+        scoped.schemeTransferBusy = true
         uiScope.launch {
             try {
                 val result =
@@ -3757,7 +3815,7 @@ fun WorkspaceScreen(
                         quickSchemeStore.list().singleOrNull { it.id == selected.id }
                     }
                 if (current()) {
-                    statusMessage =
+                    sync.statusMessage =
                         when (result) {
                             cg.creamgod.boarderless.data.DraftBackupResult.Saved -> Strings.schemes.fileSaved()
                             cg.creamgod.boarderless.data.DraftBackupResult.DownloadRequested -> Strings.schemes.downloadRequested()
@@ -3771,19 +3829,19 @@ fun WorkspaceScreen(
             } catch (
                 _: Exception,
             ) {
-                if (current()) statusMessage = Strings.schemes.transferFailed()
+                if (current()) sync.statusMessage = Strings.schemes.transferFailed()
             } finally {
-                if (latestDraftReviewScopeId == scopeId) schemeTransferBusy = false
+                if (latestDraftReviewScopeId == scopeId) scoped.schemeTransferBusy = false
             }
         }
     }
 
     fun importSchemeFile() {
-        if (schemeTransferBusy || incomingScheme != null || draftImportRuntime.selectJson == null) return
+        if (scoped.schemeTransferBusy || scoped.incomingScheme != null || draftImportRuntime.selectJson == null) return
         val scopeId = draftReviewScopeId
 
-        fun current() = latestDraftReviewScopeId == scopeId && latestSession != null && !connectionFailed && !workspaceSwitchInProgress
-        schemeTransferBusy = true
+        fun current() = latestDraftReviewScopeId == scopeId && latestSession != null && !sync.connectionFailed && !directory.workspaceSwitchInProgress
+        scoped.schemeTransferBusy = true
         uiScope.launch {
             try {
                 val content =
@@ -3791,13 +3849,13 @@ fun WorkspaceScreen(
                         .selectWorkspaceDraftBackup(draftImportRuntime, ::current)
                 if (current()) {
                     if (content == null) {
-                        statusMessage = Strings.schemes.transferCancelled()
+                        sync.statusMessage = Strings.schemes.transferCancelled()
                     } else {
                         val reviewed = QuickSchemeTransferCodec.decode(content)
                         if (current()) {
-                            incomingScheme = reviewed
-                            incomingSchemeRequestId = randomUuid()
-                            incomingSchemeConfirmed = false
+                            scoped.incomingScheme = reviewed
+                            schemeDrafts.incomingSchemeRequestId = randomUuid()
+                            scoped.incomingSchemeConfirmed = false
                         }
                     }
                 }
@@ -3808,9 +3866,9 @@ fun WorkspaceScreen(
             } catch (
                 _: Exception,
             ) {
-                if (current()) statusMessage = Strings.schemes.transferFailed()
+                if (current()) sync.statusMessage = Strings.schemes.transferFailed()
             } finally {
-                if (latestDraftReviewScopeId == scopeId) schemeTransferBusy = false
+                if (latestDraftReviewScopeId == scopeId) scoped.schemeTransferBusy = false
             }
         }
     }
@@ -3820,32 +3878,32 @@ fun WorkspaceScreen(
             try {
                 quickSchemeStore.rename(id, name)
             } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) {
-                statusMessage = Strings.schemes.saveUnconfirmed()
+                sync.statusMessage = Strings.schemes.saveUnconfirmed()
                 refreshSchemes()
                     .onSuccess {
-                        schemes = it
-                        schemesUnavailable = false
+                        schemeLibrary.schemes = it
+                        schemeLibrary.schemesUnavailable = false
                     }.onFailure {
-                        schemesUnavailable =
+                        schemeLibrary.schemesUnavailable =
                             true
                     }
                 return
             } ?: return
-        schemes =
+        schemeLibrary.schemes =
             try {
                 quickSchemeStore.list()
             } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) {
-                schemesUnavailable = true
-                statusMessage = Strings.schemes.libraryUnavailable()
+                schemeLibrary.schemesUnavailable = true
+                sync.statusMessage = Strings.schemes.libraryUnavailable()
                 return
             }
-        schemeNameDraft = renamed.name
-        statusMessage = Strings.status.renamed(renamed.name)
+        schemeDrafts.schemeNameDraft = renamed.name
+        sync.statusMessage = Strings.status.renamed(renamed.name)
     }
 
     fun renameSelectedScheme() {
-        val id = selectedSchemeId ?: return
-        val name = schemeNameDraft
+        val id = schemeDrafts.selectedSchemeId ?: return
+        val name = schemeDrafts.schemeNameDraft
         runSchemeAction { renameSelectedSchemeAwaited(id, name) }
     }
 
@@ -3854,51 +3912,51 @@ fun WorkspaceScreen(
         try {
             if (!quickSchemeStore.delete(id)) return
         } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) {
-            statusMessage = Strings.schemes.saveUnconfirmed()
+            sync.statusMessage = Strings.schemes.saveUnconfirmed()
             refreshSchemes()
                 .onSuccess {
-                    schemes = it
-                    schemesUnavailable = false
+                    schemeLibrary.schemes = it
+                    schemeLibrary.schemesUnavailable = false
                 }.onFailure {
-                    schemesUnavailable =
+                    schemeLibrary.schemesUnavailable =
                         true
                 }
             return
         }
-        schemes =
+        schemeLibrary.schemes =
             try {
                 quickSchemeStore.list()
             } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) {
-                schemesUnavailable = true
-                statusMessage = Strings.schemes.libraryUnavailable()
+                schemeLibrary.schemesUnavailable = true
+                sync.statusMessage = Strings.schemes.libraryUnavailable()
                 return
             }
-        selectedSchemeId = schemes.lastOrNull()?.id
-        schemeNameDraft = schemes.lastOrNull()?.name.orEmpty()
-        statusMessage = Strings.status.deleted(deletedName)
+        schemeDrafts.selectedSchemeId = schemeLibrary.schemes.lastOrNull()?.id
+        schemeDrafts.schemeNameDraft = schemeLibrary.schemes.lastOrNull()?.name.orEmpty()
+        sync.statusMessage = Strings.status.deleted(deletedName)
     }
 
     fun deleteSelectedScheme() {
-        val id = selectedSchemeId ?: return
-        val name = schemes.firstOrNull { it.id == id }?.name ?: return
+        val id = schemeDrafts.selectedSchemeId ?: return
+        val name = schemeLibrary.schemes.firstOrNull { it.id == id }?.name ?: return
         runSchemeAction { deleteSelectedSchemeAwaited(id, name) }
     }
 
 
     fun groupSelection() {
-        val selectedObjects = selectedIds.mapNotNull(history.workspace::objectById)
+        val selectedObjects = sel.selectedIds.mapNotNull(history.workspace::objectById)
         if (selectedObjects.size < 2 || inputBlocked) return
         if (selectedObjects.any { it.locked }) {
-            statusMessage = Strings.status.unlockObjectsBeforeGroupingThem()
+            sync.statusMessage = Strings.status.unlockObjectsBeforeGroupingThem()
             return
         }
-        if (selectedObjects.any { it.parentId in selectedIds }) {
-            statusMessage = Strings.status.selectGroupOrItsChild()
+        if (selectedObjects.any { it.parentId in sel.selectedIds }) {
+            sync.statusMessage = Strings.status.selectGroupOrItsChild()
             return
         }
         val parentIds = selectedObjects.map { it.parentId }.distinct()
         if (parentIds.size > 1) {
-            statusMessage = Strings.status.objectsMustShareSameParent()
+            sync.statusMessage = Strings.status.objectsMustShareSameParent()
             return
         }
         val padding = 40f * density
@@ -3932,9 +3990,9 @@ fun WorkspaceScreen(
             ),
             onSaved = {
                 if (history.workspace.objectById(group.id) is GroupFrame) {
-                    selectedIds = setOf(group.id)
-                    selectedRelationId = null
-                    multiSelectionMode = false
+                    sel.selectedIds = setOf(group.id)
+                    sel.selectedRelationId = null
+                    sel.multiSelectionMode = false
                 }
             },
         )
@@ -3977,8 +4035,8 @@ fun WorkspaceScreen(
                 TransactionOperation("ungroup-${history.workspace.version}", operations)
             },
             onSaved = {
-                selectedIds = children.mapTo(mutableSetOf()) { it.id }
-                selectedRelationId = null
+                sel.selectedIds = children.mapTo(mutableSetOf()) { it.id }
+                sel.selectedRelationId = null
             },
         )
     }
@@ -3990,7 +4048,7 @@ fun WorkspaceScreen(
                 .mapNotNull(history.workspace::objectById)
         val after = fittedGroupFrameTransform(group, contents, padding = 40f * density)
         if (after == null) {
-            statusMessage = Strings.common.groupHasNoContentsTo()
+            sync.statusMessage = Strings.common.groupHasNoContentsTo()
             return
         }
         if (after == group.transform) return
@@ -4006,10 +4064,10 @@ fun WorkspaceScreen(
     }
 
     fun nudgeSelection(delta: Vec2) {
-        if (inputBlocked || selectedIds.isEmpty()) return
-        val movingIds = movableSelectionObjectIds(history.workspace, selectedIds)
+        if (inputBlocked || sel.selectedIds.isEmpty()) return
+        val movingIds = movableSelectionObjectIds(history.workspace, sel.selectedIds)
         if (movingIds.isEmpty()) {
-            statusMessage = Strings.status.unlockSelectionAndGroupedContents()
+            sync.statusMessage = Strings.status.unlockSelectionAndGroupedContents()
             return
         }
         val changes =
@@ -4034,14 +4092,14 @@ fun WorkspaceScreen(
     }
 
     fun selectedNodesForAutoLayout(): List<TextNode> =
-        selectedIds
+        sel.selectedIds
             .mapNotNull { history.workspace.objectById(it) as? TextNode }
             .sortedWith(compareBy(TextNode::zIndex, { it.id.value }))
 
     fun canAutoLayoutSelection(): Boolean {
         val selectedNodes = selectedNodesForAutoLayout()
         return selectedNodes.size >= 2 &&
-            selectedNodes.size == selectedIds.size &&
+            selectedNodes.size == sel.selectedIds.size &&
             selectedNodes.none(TextNode::locked) &&
             selectedNodes.map(TextNode::parentId).distinct().size == 1 &&
             !inputBlocked
@@ -4119,38 +4177,38 @@ fun WorkspaceScreen(
         }
     }
 
-    LaunchedEffect(session?.userId, session?.clientId, session?.workspace?.id, session?.role) {
-        if (canvasGridScope != null && session?.let(requireNotNull(canvasGridScope)::matches) != true) {
-            showCanvasGridStyle = false; canvasGridPreview = null; canvasGridScope = null
+    LaunchedEffect(sync.session?.userId, sync.session?.clientId, sync.session?.workspace?.id, sync.session?.role) {
+        if (dialogs.canvasGridScope != null && sync.session?.let(requireNotNull(dialogs.canvasGridScope)::matches) != true) {
+            panels.showCanvasGridStyle = false; dialogs.canvasGridPreview = null; dialogs.canvasGridScope = null
         }
-        val draft = canvasBackgroundDraft
-        if (draft != null && session?.let(draft::matches) != true) {
-            showCanvasBackgroundPicker = false
-            canvasBackgroundPreview = null
-            canvasBackgroundDraft = null
-            canvasBackgroundApply = null
-            inspectorTextEditing = false
+        val draft = dialogs.canvasBackgroundDraft
+        if (draft != null && sync.session?.let(draft::matches) != true) {
+            panels.showCanvasBackgroundPicker = false
+            dialogs.canvasBackgroundPreview = null
+            dialogs.canvasBackgroundDraft = null
+            dialogs.canvasBackgroundApply = null
+            sel.inspectorTextEditing = false
         }
     }
 
     fun openCanvasBackgroundPicker() {
-        canvasBackgroundApply = null
-        canvasBackgroundProblem = null
+        dialogs.canvasBackgroundApply = null
+        dialogs.canvasBackgroundProblem = null
         if (repository.supportsCanvasStyle) {
             if (inputBlocked) return
-            val opened = session ?: return
-            canvasBackgroundDraft = CanvasStyleDraft.capture(opened, history.workspace)
+            val opened = sync.session ?: return
+            dialogs.canvasBackgroundDraft = CanvasStyleDraft.capture(opened, history.workspace)
         }
-        colorPickerTargets = null
-        colorPreviewToken = null
-        canvasBackgroundPreview = null
-        showCanvasBackgroundPicker = true
+        dialogs.colorPickerTargets = null
+        dialogs.colorPreviewToken = null
+        dialogs.canvasBackgroundPreview = null
+        panels.showCanvasBackgroundPicker = true
     }
     fun openCanvasGridEditor() {
         if (inputBlocked || !repository.supportsCanvasStyle) return
-        val opened = session ?: return
-        canvasGridScope = CanvasStyleDraft.capture(opened, history.workspace)
-        showCanvasGridStyle = true
+        val opened = sync.session ?: return
+        dialogs.canvasGridScope = CanvasStyleDraft.capture(opened, history.workspace)
+        panels.showCanvasGridStyle = true
     }
 
     val commandPaletteEntries =
@@ -4158,25 +4216,25 @@ fun WorkspaceScreen(
             workspacePaletteEntries(
                 WorkspacePaletteContext(
                     history.workspace,
-                    selectedIds,
-                    selectedRelationId,
+                    sel.selectedIds,
+                    sel.selectedRelationId,
                     repository.supportsSequenceDiagrams,
                     repository.supportsVectorPaths,
                     canvasInteractionBlocked,
-                    submissionQueue.isEmpty,
-                    syncInProgress,
+                    sync.submissionQueue.isEmpty,
+                    sync.syncInProgress,
                     inputBlocked,
-                    session?.canEditContent == true,
-                    session != null,
-                    connectionFailed,
-                    workspaceSwitchInProgress,
-                    pendingRecoveryBusy,
+                    sync.session?.canEditContent == true,
+                    sync.session != null,
+                    sync.connectionFailed,
+                    directory.workspaceSwitchInProgress,
+                    sync.pendingRecoveryBusy,
                     mediaImportRuntime.selectSource != null,
-                    mediaImportBusy,
-                    mediaImportLabel,
+                    dialogs.mediaImportBusy,
+                    dialogs.mediaImportLabel,
                     workspaceChangeAllowed,
                     visibleLibraryEntries,
-                    areaSelectionMode,
+                    sel.areaSelectionMode,
                     history.canUndo,
                     history.canRedo,
                     canAutoLayoutSelection(),
@@ -4191,46 +4249,46 @@ fun WorkspaceScreen(
                 ),
             ) + listOf(PaletteEntry(id = "edit-sequence", title = Strings.sequence.editTitle(), subtitle = Strings.sequence.editHint(),
                 keywords = "sequence edit participant message 時序 編輯 參與者 訊息",
-                enabled = repository.supportsSequenceDiagrams && !inputBlocked && !mediaImportBusy && !syncInProgress && submissionQueue.isEmpty &&
-                    selectedIds.singleOrNull() in history.workspace.sequenceDiagrams),
+                enabled = repository.supportsSequenceDiagrams && !inputBlocked && !dialogs.mediaImportBusy && !sync.syncInProgress && sync.submissionQueue.isEmpty &&
+                    sel.selectedIds.singleOrNull() in history.workspace.sequenceDiagrams),
                 PaletteEntry(id = "layout-default", title = Strings.preferences.layoutUsingDefault(), subtitle = Strings.preferences.defaultNodeLayout(),
                     keywords = "default automatic layout horizontal vertical 預設 自動 排列 水平 垂直",
                     enabled = canAutoLayoutSelection())) + if (canvasExportRuntime.chooseDestination != null) listOf(
                 PaletteEntry(id = "export-canvas", title = Strings.canvasExport.title(), subtitle = Strings.canvasExport.hint(),
-                    keywords = "export png pdf image 匯出 圖片", enabled = !canvasInteractionBlocked && !brushMode && editingId == null &&
-                        !mediaImportBusy && !syncInProgress && submissionQueue.isEmpty && history.workspace.objects.isNotEmpty())
+                    keywords = "export png pdf image 匯出 圖片", enabled = !canvasInteractionBlocked && !scoped.brushMode && sel.editingId == null &&
+                        !dialogs.mediaImportBusy && !sync.syncInProgress && sync.submissionQueue.isEmpty && history.workspace.objects.isNotEmpty())
             ) else emptyList(),
-            recentCommandPaletteEntryIds,
+            prefs.recentCommandPaletteEntryIds,
         )
 
     fun invokePaletteEntry(entry: PaletteEntry) {
-        if (showCommandPalette && entry.enabled && commandPaletteEntries.any { it.id == entry.id }) {
+        if (panels.showCommandPalette && entry.enabled && commandPaletteEntries.any { it.id == entry.id }) {
             runCatching { commandPalettePreferences.recordSelection(entry.id) }
-                .onSuccess { recentCommandPaletteEntryIds = it }
+                .onSuccess { prefs.recentCommandPaletteEntryIds = it }
         }
-        showCommandPalette = false
-        commandPaletteQuery = ""
+        panels.showCommandPalette = false
+        panels.commandPaletteQuery = ""
         when (entry.id) {
-            "export-canvas" -> { if (entry.enabled) showCanvasExport = true }
+            "export-canvas" -> { if (entry.enabled) scoped.showCanvasExport = true }
             "inspect-draft-backup" -> {
-                showDraftImport = true
+                scoped.showDraftImport = true
             }
 
             "create-sequence" -> {
-                sequenceEditTarget = null
-                showSequenceCreation = true
+                scoped.sequenceEditTarget = null
+                scoped.showSequenceCreation = true
             }
             "edit-sequence" -> if (entry.enabled) {
-                sequenceEditTarget = selectedIds.singleOrNull()
-                showSequenceCreation = true
+                scoped.sequenceEditTarget = sel.selectedIds.singleOrNull()
+                scoped.showSequenceCreation = true
             }
 
             "pen-path-draft" -> {
-                showPenDraft = true
+                scoped.showPenDraft = true
             }
 
             "ai-understanding" -> {
-                showAiUnderstanding = true
+                scoped.showAiUnderstanding = true
             }
 
             "new-thought" -> {
@@ -4242,7 +4300,7 @@ fun WorkspaceScreen(
             }
 
             "cancel-media-import" -> {
-                mediaImportJob?.cancel()
+                dialogs.mediaImportJob?.cancel()
             }
 
             "fit-content" -> {
@@ -4262,7 +4320,7 @@ fun WorkspaceScreen(
             }
 
             "toggle-area-selection" -> {
-                areaSelectionMode = !areaSelectionMode
+                sel.areaSelectionMode = !sel.areaSelectionMode
             }
 
             "edit-selected" -> {
@@ -4299,7 +4357,7 @@ fun WorkspaceScreen(
 
             "layout-default" -> {
                 autoLayoutSelection(
-                    if (defaultNodeLayout == DefaultNodeLayout.Horizontal) DiagramLayoutMode.HorizontalFlow else DiagramLayoutMode.VerticalTree,
+                    if (prefs.defaultNodeLayout == DefaultNodeLayout.Horizontal) DiagramLayoutMode.HorizontalFlow else DiagramLayoutMode.VerticalTree,
                 )
             }
 
@@ -4349,7 +4407,7 @@ fun WorkspaceScreen(
 
             "fit-group" -> {
                 (
-                    selectedIds
+                    sel.selectedIds
                         .singleOrNull()
                         ?.let(history.workspace::objectById) as? GroupFrame
                 )?.let(::fitGroupToContents)
@@ -4357,7 +4415,7 @@ fun WorkspaceScreen(
 
             "ungroup" -> {
                 (
-                    selectedIds
+                    sel.selectedIds
                         .singleOrNull()
                         ?.let(history.workspace::objectById) as? GroupFrame
                 )?.let(::ungroup)
@@ -4368,60 +4426,60 @@ fun WorkspaceScreen(
             }
 
             "layers" -> {
-                showLayersPanel = true
-                showMembersPanel = false
-                showHistoryPanel = false
-                showWorkspaceSwitcher = false
-                showComponentLibrary = false
-                showSchemeLibrary = false
+                panels.showLayersPanel = true
+                panels.showMembersPanel = false
+                panels.showHistoryPanel = false
+                panels.showWorkspaceSwitcher = false
+                panels.showComponentLibrary = false
+                panels.showSchemeLibrary = false
             }
 
             "history" -> {
-                showHistoryPanel = true
-                showMembersPanel = false
-                showLayersPanel = false
-                showWorkspaceSwitcher = false
-                showComponentLibrary = false
-                showSchemeLibrary = false
+                panels.showHistoryPanel = true
+                panels.showMembersPanel = false
+                panels.showLayersPanel = false
+                panels.showWorkspaceSwitcher = false
+                panels.showComponentLibrary = false
+                panels.showSchemeLibrary = false
             }
 
             "workspaces" -> {
-                showWorkspaceSwitcher = true
-                showMembersPanel = false
-                showComponentLibrary = false
-                showSchemeLibrary = false
-                showLayersPanel = false
-                showHistoryPanel = false
-                workspaceRenameDraft = session?.workspace?.title.orEmpty()
-                workspaceDeleteArmed = false
+                panels.showWorkspaceSwitcher = true
+                panels.showMembersPanel = false
+                panels.showComponentLibrary = false
+                panels.showSchemeLibrary = false
+                panels.showLayersPanel = false
+                panels.showHistoryPanel = false
+                directory.workspaceRenameDraft = sync.session?.workspace?.title.orEmpty()
+                directory.workspaceDeleteArmed = false
             }
 
             "members" -> {
-                showMembersPanel = true
-                showWorkspaceSwitcher = false
-                showComponentLibrary = false
-                showSchemeLibrary = false
-                showLayersPanel = false
-                showHistoryPanel = false
-                memberRemoveArmed = null
+                panels.showMembersPanel = true
+                panels.showWorkspaceSwitcher = false
+                panels.showComponentLibrary = false
+                panels.showSchemeLibrary = false
+                panels.showLayersPanel = false
+                panels.showHistoryPanel = false
+                directory.memberRemoveArmed = null
             }
 
             "library" -> {
-                showComponentLibrary = true
-                showMembersPanel = false
-                showSchemeLibrary = false
-                showWorkspaceSwitcher = false
-                showLayersPanel = false
-                showHistoryPanel = false
+                panels.showComponentLibrary = true
+                panels.showMembersPanel = false
+                panels.showSchemeLibrary = false
+                panels.showWorkspaceSwitcher = false
+                panels.showLayersPanel = false
+                panels.showHistoryPanel = false
             }
 
             "schemes" -> {
-                showSchemeLibrary = true
-                showMembersPanel = false
-                showComponentLibrary = false
-                showWorkspaceSwitcher = false
-                showLayersPanel = false
-                showHistoryPanel = false
+                panels.showSchemeLibrary = true
+                panels.showMembersPanel = false
+                panels.showComponentLibrary = false
+                panels.showWorkspaceSwitcher = false
+                panels.showLayersPanel = false
+                panels.showHistoryPanel = false
             }
 
             "save-scheme" -> {
@@ -4468,14 +4526,14 @@ fun WorkspaceScreen(
                             ?.let { component ->
                                 insertLibraryComponent(
                                     component,
-                                    Vec2(canvasSize.width / 2f, canvasSize.height / 2f),
+                                    Vec2(sel.canvasSize.width / 2f, sel.canvasSize.height / 2f),
                                 )
                             }
                     }
 
                     entry.id.startsWith("connect-target:") -> {
                         val source =
-                            selectedIds
+                            sel.selectedIds
                                 .singleOrNull()
                                 ?.let(history.workspace::objectById)
                                 ?.takeIf { it is TextNode || it is MediaNode || it is cg.creamgod.boarderless.domain.model.ExternalMediaNode }
@@ -4483,8 +4541,8 @@ fun WorkspaceScreen(
                         val target = history.workspace.objectById(targetId)?.takeIf { it is TextNode || it is MediaNode || it is cg.creamgod.boarderless.domain.model.ExternalMediaNode }
                         if (source != null && target != null) {
                             connectNodes(source, target, "relates", RelationDirection.Forward) { relationId ->
-                                selectedIds = emptySet()
-                                selectedRelationId = relationId
+                                sel.selectedIds = emptySet()
+                                sel.selectedRelationId = relationId
                             }
                         }
                     }
@@ -4495,7 +4553,7 @@ fun WorkspaceScreen(
                         val source = relation?.sourceObjectId?.let(history.workspace::objectById)
                         val target = relation?.targetObjectId?.let(history.workspace::objectById)
                         if (relation != null && source != null && target != null) {
-                            if (canvasSize != IntSize.Zero) {
+                            if (sel.canvasSize != IntSize.Zero) {
                                 val sourceCenter =
                                     source.transform.position +
                                         Vec2(source.transform.size.width / 2f, source.transform.size.height / 2f)
@@ -4506,14 +4564,14 @@ fun WorkspaceScreen(
                                 viewport =
                                     viewport.copy(
                                         pan =
-                                            Vec2(canvasSize.width / 2f, canvasSize.height / 2f) -
+                                            Vec2(sel.canvasSize.width / 2f, sel.canvasSize.height / 2f) -
                                                 relationCenter * viewport.zoom,
                                     )
                             }
-                            selectedIds = emptySet()
-                            selectedRelationId = relation.id
-                            editingId = null
-                            statusMessage =
+                            sel.selectedIds = emptySet()
+                            sel.selectedRelationId = relation.id
+                            sel.editingId = null
+                            sync.statusMessage =
                                 Strings.status.located(
                                     relation.label?.takeIf(String::isNotBlank)
                                         ?: relation.intent?.let(::relationIntentLabel)
@@ -4526,21 +4584,21 @@ fun WorkspaceScreen(
                         val groupId = CanvasObjectId(entry.id.removePrefix("find-group:"))
                         val group = history.workspace.objectById(groupId) as? GroupFrame
                         if (group != null) {
-                            if (canvasSize != IntSize.Zero) {
+                            if (sel.canvasSize != IntSize.Zero) {
                                 val worldCenter =
                                     group.transform.position +
                                         Vec2(group.transform.size.width / 2f, group.transform.size.height / 2f)
                                 viewport =
                                     viewport.copy(
                                         pan =
-                                            Vec2(canvasSize.width / 2f, canvasSize.height / 2f) -
+                                            Vec2(sel.canvasSize.width / 2f, sel.canvasSize.height / 2f) -
                                                 worldCenter * viewport.zoom,
                                     )
                             }
-                            selectedIds = setOf(group.id)
-                            selectedRelationId = null
-                            editingId = null
-                            statusMessage =
+                            sel.selectedIds = setOf(group.id)
+                            sel.selectedRelationId = null
+                            sel.editingId = null
+                            sync.statusMessage =
                                 Strings.status.located(
                                     group.title.take(48).ifBlank { Strings.content.untitledGroup() },
                                 )
@@ -4550,19 +4608,19 @@ fun WorkspaceScreen(
                     entry.id.startsWith("find:") -> {
                         val objectId = CanvasObjectId(entry.id.removePrefix("find:"))
                         val node = history.workspace.objectById(objectId) as? TextNode
-                        if (node != null && canvasSize != IntSize.Zero) {
+                        if (node != null && sel.canvasSize != IntSize.Zero) {
                             val worldCenter =
                                 node.transform.position +
                                     Vec2(
                                         node.transform.size.width / 2f,
                                         node.transform.size.height / 2f,
                                     )
-                            val screenCenter = Vec2(canvasSize.width / 2f, canvasSize.height / 2f)
+                            val screenCenter = Vec2(sel.canvasSize.width / 2f, sel.canvasSize.height / 2f)
                             viewport = viewport.copy(pan = screenCenter - worldCenter * viewport.zoom)
-                            selectedIds = setOf(node.id)
-                            selectedRelationId = null
-                            editingId = null
-                            statusMessage = Strings.status.located(node.text.take(48))
+                            sel.selectedIds = setOf(node.id)
+                            sel.selectedRelationId = null
+                            sel.editingId = null
+                            sync.statusMessage = Strings.status.located(node.text.take(48))
                         }
                     }
                 }
@@ -4578,46 +4636,46 @@ fun WorkspaceScreen(
     }
 
     fun toggleCommandPalette() {
-        showCommandPalette = !showCommandPalette
-        commandPaletteQuery = ""
-        if (showCommandPalette) {
-            showSchemeLibrary = false
-            showComponentLibrary = false
-            showWorkspaceSwitcher = false
-            showMembersPanel = false
-            showLayersPanel = false
-            showHistoryPanel = false
-            showCompactMenu = false
+        panels.showCommandPalette = !panels.showCommandPalette
+        panels.commandPaletteQuery = ""
+        if (panels.showCommandPalette) {
+            panels.showSchemeLibrary = false
+            panels.showComponentLibrary = false
+            panels.showWorkspaceSwitcher = false
+            panels.showMembersPanel = false
+            panels.showLayersPanel = false
+            panels.showHistoryPanel = false
+            panels.showCompactMenu = false
         }
     }
 
     fun openPreferences() {
-        showPreferences = true
-        showCommandPalette = false
-        showCompactMenu = false
-        commandPaletteQuery = ""
-        showSchemeLibrary = false
-        showComponentLibrary = false
-        showWorkspaceSwitcher = false
-        showMembersPanel = false
-        showLayersPanel = false
-        showHistoryPanel = false
+        panels.showPreferences = true
+        panels.showCommandPalette = false
+        panels.showCompactMenu = false
+        panels.commandPaletteQuery = ""
+        panels.showSchemeLibrary = false
+        panels.showComponentLibrary = false
+        panels.showWorkspaceSwitcher = false
+        panels.showMembersPanel = false
+        panels.showLayersPanel = false
+        panels.showHistoryPanel = false
     }
 
     fun selectAllObjects() {
-        selectedIds = topLevelSelectionIds(history.workspace.objects.values)
-        selectedRelationId = null
+        sel.selectedIds = topLevelSelectionIds(history.workspace.objects.values)
+        sel.selectedRelationId = null
     }
 
     fun openCanvasSearch() {
-        if (!showCommandPalette) toggleCommandPalette()
+        if (!panels.showCommandPalette) toggleCommandPalette()
     }
 
     if (menuBridge != null) {
         val textEditing =
-            draftReviewVisible || brushMode || editingId != null || inspectorTextEditing || workspaceFormEditing ||
-                (showComponentLibrary && (componentLibraryFocused || giphyTextEditing))
-        val hasSelection = selectedIds.isNotEmpty()
+            draftReviewVisible || scoped.brushMode || sel.editingId != null || sel.inspectorTextEditing || sel.workspaceFormEditing ||
+                (panels.showComponentLibrary && (sel.componentLibraryFocused || sel.giphyTextEditing))
+        val hasSelection = sel.selectedIds.isNotEmpty()
         val paletteById = commandPaletteEntries.associateBy(PaletteEntry::id)
         val menuCommands =
             buildMap {
@@ -4662,7 +4720,7 @@ fun WorkspaceScreen(
     }
 
     fun commitCanvasMarquee(start: Vec2, end: Vec2, additive: Boolean) {
-        marquee = null
+        sel.marquee = null
         val worldStart = viewport.screenToWorld(start)
         val worldEnd = viewport.screenToWorld(end)
         val hits =
@@ -4672,9 +4730,9 @@ fun WorkspaceScreen(
                 .filter { node ->
                     marqueeIntersectsTransform(node.transform, worldStart, worldEnd)
                 }.mapTo(mutableSetOf()) { it.id }
-        selectedIds = applyMarqueeSelection(selectedIds, hits, additive)
-        selectedRelationId = null
-        editingId = null
+        sel.selectedIds = applyMarqueeSelection(sel.selectedIds, hits, additive)
+        sel.selectedRelationId = null
+        sel.editingId = null
         canvasFocusRequester.requestFocus()
     }
 
@@ -4682,12 +4740,12 @@ fun WorkspaceScreen(
     // The canvas surface body is split into separately captured layers: one lambda capturing
     // every piece of workspace state (230+ values) produced DEX that ART rejected with a VerifyError.
         val compactInspectorAvailable =
-            compactLayout && !brushMode && editingId == null &&
-                (selectedRelationId != null || selectedIds.isNotEmpty())
+            compactLayout && !scoped.brushMode && sel.editingId == null &&
+                (sel.selectedRelationId != null || sel.selectedIds.isNotEmpty())
         val compactModalVisible =
-            compactLayout && !showCommandPalette && (
-                showCompactMenu || showWorkspaceSwitcher || showComponentLibrary || showSchemeLibrary ||
-                    showLayersPanel || showHistoryPanel || showMembersPanel || showPreferences
+            compactLayout && !panels.showCommandPalette && (
+                panels.showCompactMenu || panels.showWorkspaceSwitcher || panels.showComponentLibrary || panels.showSchemeLibrary ||
+                    panels.showLayersPanel || panels.showHistoryPanel || panels.showMembersPanel || panels.showPreferences
             )
 
     // Canvas content: the only blur source for the glass panels.
@@ -4695,28 +4753,28 @@ fun WorkspaceScreen(
         Box(
             Modifier.fillMaxSize()
                 // The blur source: background and canvas content only, never the glass panels (siblings below).
-                .background(canvasBackgroundColor(canvasBackgroundPreview ?: canvasBackgroundToken, colors))
+                .background(canvasBackgroundColor(dialogs.canvasBackgroundPreview ?: canvasBackgroundToken, colors))
                 .hazeSource(glassHazeState)
                 .presenceCursorObserver(
                 enabled =
-                    sharePresence && presencePublisherReady && visiblePresence.connected &&
-                        presenceActivity.available && !draftReviewVisible && !workspaceSwitchInProgress,
+                    presenceShare.sharePresence && presenceShare.presencePublisherReady && visiblePresence.connected &&
+                        presenceActivity.available && !draftReviewVisible && !directory.workspaceSwitchInProgress,
                 ownerId = presencePublicationOwnerId,
-                onSample = { presenceScreenCursor = it },
+                onSample = { presenceShare.presenceScreenCursor = it },
             ),
         ) {
             GridCanvas(
                 viewport = viewport,
                 density = density,
-                scrollZoomSensitivity = scrollZoomSensitivity,
-                canvasPanSensitivity = canvasPanSensitivity,
+                scrollZoomSensitivity = prefs.scrollZoomSensitivity,
+                canvasPanSensitivity = prefs.canvasPanSensitivity,
                 showGrid = displaySettings.showGrid,
                 gridColor =
                     customNodeColor(canvasGridStyle.colorToken)?.let { Color(it.r, it.g, it.b) }
-                        ?: canvasGridColor(canvasBackgroundPreview ?: canvasBackgroundToken, colors),
+                        ?: canvasGridColor(dialogs.canvasBackgroundPreview ?: canvasBackgroundToken, colors),
                 gridPattern = canvasGridStyle.pattern,
-                marquee = marquee,
-                areaSelectionMode = areaSelectionMode,
+                marquee = sel.marquee,
+                areaSelectionMode = sel.areaSelectionMode,
                 onViewportChange = { viewport = it },
                 onTap = { screenPosition ->
                     val relationHit =
@@ -4728,33 +4786,33 @@ fun WorkspaceScreen(
                                     .connectableNodes()
                                     .associateBy { it.id },
                             viewport = viewport,
-                            dragPreviews = dragPreviews,
-                            transformPreviews = transformPreviews,
+                            dragPreviews = sel.dragPreviews,
+                            transformPreviews = sel.transformPreviews,
                             tolerance = 14f * density,
                         )
-                    if (compactLayout && multiSelectionMode) {
-                        selectedRelationId = null
+                    if (compactLayout && sel.multiSelectionMode) {
+                        sel.selectedRelationId = null
                     } else {
-                        selectedRelationId = relationHit?.id
-                        selectedIds = emptySet()
+                        sel.selectedRelationId = relationHit?.id
+                        sel.selectedIds = emptySet()
                     }
-                    editingId = null
+                    sel.editingId = null
                     focusManager.clearFocus()
                     canvasFocusRequester.requestFocus()
                 },
                 onDoubleTap = { addTextNode(it) },
-                onMarqueeChange = { start, end -> marquee = Marquee(start, end) },
-                onMarqueeCancel = { marquee = null },
+                onMarqueeChange = { start, end -> sel.marquee = Marquee(start, end) },
+                onMarqueeCancel = { sel.marquee = null },
                 onMarqueeCommit = ::commitCanvasMarquee,
-                lineDragEnabled = repository.supportsRelationGeometry && !relationMutationBarrier && !brushMode &&
-                    !sequenceMembership.blocksMutation(emptySet(), selectedRelationId) &&
-                    !areaSelectionMode && !multiSelectionMode && editingId == null && pendingNewNode == null &&
-                    dragPreviews.isEmpty() && transformPreviews.isEmpty() &&
-                    !(repository.awaitsDraftPublication && (syncInProgress || !submissionQueue.isEmpty)),
+                lineDragEnabled = repository.supportsRelationGeometry && !relationMutationBarrier && !scoped.brushMode &&
+                    !sequenceMembership.blocksMutation(emptySet(), sel.selectedRelationId) &&
+                    !sel.areaSelectionMode && !sel.multiSelectionMode && sel.editingId == null && sel.pendingNewNode == null &&
+                    sel.dragPreviews.isEmpty() && sel.transformPreviews.isEmpty() &&
+                    !(repository.awaitsDraftPublication && (sync.syncInProgress || !sync.submissionQueue.isEmpty)),
                 onLineBegin = line@{ point ->
-                    if (relationGeometryDrag != null) return@line null
-                    val opened = session ?: return@line null
-                    val relation = selectedRelationId?.let(history.workspace::relationById) ?: return@line null
+                    if (scoped.relationGeometryDrag != null) return@line null
+                    val opened = sync.session ?: return@line null
+                    val relation = sel.selectedRelationId?.let(history.workspace::relationById) ?: return@line null
                     if (relation.sourceObjectId == relation.targetObjectId) return@line null
                     val hit = findRelationAt(point, listOf(relation), history.workspace.objects, viewport,
                         tolerance = 14f * density) ?: return@line null
@@ -4763,31 +4821,31 @@ fun WorkspaceScreen(
                     val projected = relationSegmentProjection(route, viewport.screenToWorld(point)) ?: return@line null
                     val gesture = runCatching { RelationGeometryGesture.begin(opened, history.workspace, relation, viewport,
                         RelationGeometryHandle.InsertWaypoint(projected.first, projected.second)) }.getOrNull() ?: return@line null
-                    relationGeometryDrag = gesture
+                    scoped.relationGeometryDrag = gesture
                     gesture.operationId
                 },
                 onLineMove = { token, delta ->
-                    relationGeometryDrag?.takeIf { it.operationId == token }?.let { gesture ->
-                        relationGeometryDrag = if (gesture.matches(session, history.workspace, viewport))
+                    scoped.relationGeometryDrag?.takeIf { it.operationId == token }?.let { gesture ->
+                        scoped.relationGeometryDrag = if (gesture.matches(sync.session, history.workspace, viewport))
                             runCatching { gesture.move(delta) }.getOrNull() else null
                     }
                 },
                 onLineEnd = { token ->
-                    val gesture = relationGeometryDrag?.takeIf { it.operationId == token }
+                    val gesture = scoped.relationGeometryDrag?.takeIf { it.operationId == token }
                     val operation = if (gesture != null && !relationMutationBarrier)
-                        runCatching { gesture.operation(session, history.workspace, viewport) }.getOrNull() else null
-                    if (relationGeometryDrag?.operationId == token) relationGeometryDrag = null
+                        runCatching { gesture.operation(sync.session, history.workspace, viewport) }.getOrNull() else null
+                    if (scoped.relationGeometryDrag?.operationId == token) scoped.relationGeometryDrag = null
                     if (operation != null) dispatchOperation(operation)
                 },
-                onLineCancel = { token -> if (relationGeometryDrag?.operationId == token) relationGeometryDrag = null },
+                onLineCancel = { token -> if (scoped.relationGeometryDrag?.operationId == token) scoped.relationGeometryDrag = null },
             )
 
-            if (session != null && history.workspace.objects.isEmpty() && pendingNewNode == null && !connectionFailed) {
+            if (sync.session != null && history.workspace.objects.isEmpty() && sel.pendingNewNode == null && !sync.connectionFailed) {
                 GlassSurface(modifier = Modifier.align(Alignment.Center)) {
                     Column(
                         modifier =
                             Modifier
-                                .width(emptyCanvasCardWidthDp(canvasSize.width, density, compactLayout).dp)
+                                .width(emptyCanvasCardWidthDp(sel.canvasSize.width, density, compactLayout).dp)
                                 .padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -4832,11 +4890,11 @@ fun WorkspaceScreen(
                                 label = Strings.emptyCanvas.openLibrary(),
                                 icon = ShellIcon.Library,
                                 onClick = {
-                                    showComponentLibrary = true
-                                    showMembersPanel = false
-                                    showSchemeLibrary = false
-                                    showLayersPanel = false
-                                    showHistoryPanel = false
+                                    panels.showComponentLibrary = true
+                                    panels.showMembersPanel = false
+                                    panels.showSchemeLibrary = false
+                                    panels.showLayersPanel = false
+                                    panels.showHistoryPanel = false
                                 },
                             )
                         }
@@ -4845,12 +4903,12 @@ fun WorkspaceScreen(
             }
 
             val groupDropPreviewId =
-                selectedIds
+                sel.selectedIds
                     .mapNotNull { id -> history.workspace.objectById(id) as? TextNode }
                     .takeIf { selectedNodes ->
                         selectedNodes.isNotEmpty() &&
-                            selectedNodes.size == selectedIds.size &&
-                            selectedNodes.all { dragPreviews.containsKey(it.id) }
+                            selectedNodes.size == sel.selectedIds.size &&
+                            selectedNodes.all { sel.dragPreviews.containsKey(it.id) }
                     }?.let { draggedNodes ->
                         groupDropTargetId(
                             groups =
@@ -4859,7 +4917,7 @@ fun WorkspaceScreen(
                             movingTransforms =
                                 draggedNodes.map { draggedNode ->
                                     draggedNode.transform.copy(
-                                        position = draggedNode.transform.position + dragPreviews.getValue(draggedNode.id),
+                                        position = draggedNode.transform.position + sel.dragPreviews.getValue(draggedNode.id),
                                     )
                                 },
                         )
@@ -4873,29 +4931,29 @@ fun WorkspaceScreen(
                         group = group,
                         titleVisible = group.id !in history.workspace.sequenceDiagrams,
                         viewport = viewport,
-                        previewDelta = dragPreviews[group.id] ?: Vec2.Zero,
-                        selected = group.id in selectedIds,
+                        previewDelta = sel.dragPreviews[group.id] ?: Vec2.Zero,
+                        selected = group.id in sel.selectedIds,
                         dropTarget = group.id == groupDropPreviewId,
                         reduceMotion = reduceMotion,
                         interactionEnabled = !canvasInteractionBlocked,
                         mutationEnabled = !inputBlocked,
-                        selectionOnly = compactLayout && multiSelectionMode,
+                        selectionOnly = compactLayout && sel.multiSelectionMode,
                         onAccessibilitySelect = {
-                            selectedIds =
+                            sel.selectedIds =
                                 hierarchyAwareSelectionAfterObjectTap(
-                                    selectedIds = selectedIds,
+                                    selectedIds = sel.selectedIds,
                                     objectId = group.id,
-                                    additive = compactLayout && multiSelectionMode,
+                                    additive = compactLayout && sel.multiSelectionMode,
                                     objectsById = history.workspace.objects,
                                 )
-                            selectedRelationId = null
-                            editingId = null
+                            sel.selectedRelationId = null
+                            sel.editingId = null
                             canvasFocusRequester.requestFocus()
                         },
                         onKeyboardFocus = {
-                            if (!(compactLayout && multiSelectionMode)) selectedIds = setOf(group.id)
-                            selectedRelationId = null
-                            editingId = null
+                            if (!(compactLayout && sel.multiSelectionMode)) sel.selectedIds = setOf(group.id)
+                            sel.selectedRelationId = null
+                            sel.editingId = null
                         },
                         onSelect = { localPosition, additive ->
                             val groupScreenPosition = viewport.worldToScreen(group.transform.position)
@@ -4908,44 +4966,44 @@ fun WorkspaceScreen(
                                             .connectableNodes()
                                             .associateBy { it.id },
                                     viewport = viewport,
-                                    dragPreviews = dragPreviews,
-                                    transformPreviews = transformPreviews,
+                                    dragPreviews = sel.dragPreviews,
+                                    transformPreviews = sel.transformPreviews,
                                     tolerance = 14f * density,
                                 )
-                            if (relationHit != null && !(compactLayout && multiSelectionMode)) {
-                                selectedIds = emptySet()
-                                selectedRelationId = relationHit.id
+                            if (relationHit != null && !(compactLayout && sel.multiSelectionMode)) {
+                                sel.selectedIds = emptySet()
+                                sel.selectedRelationId = relationHit.id
                             } else {
-                                selectedIds =
+                                sel.selectedIds =
                                     hierarchyAwareSelectionAfterObjectTap(
-                                        selectedIds = selectedIds,
+                                        selectedIds = sel.selectedIds,
                                         objectId = group.id,
-                                        additive = additive || (compactLayout && multiSelectionMode),
+                                        additive = additive || (compactLayout && sel.multiSelectionMode),
                                         objectsById = history.workspace.objects,
                                     )
-                                selectedRelationId = null
+                                sel.selectedRelationId = null
                             }
-                            editingId = null
+                            sel.editingId = null
                             canvasFocusRequester.requestFocus()
                         },
                         onDragPreview = { delta ->
-                            val movementRoots = if (group.id in selectedIds) selectedIds else setOf(group.id)
+                            val movementRoots = if (group.id in sel.selectedIds) sel.selectedIds else setOf(group.id)
                             val movingIds =
                                 movableSelectionObjectIds(history.workspace, movementRoots)
                                     .takeIf { group.id in it }
                                     .orEmpty()
-                            dragPreviews = movingIds.associateWith { delta }
+                            sel.dragPreviews = movingIds.associateWith { delta }
                         },
-                        onDragCancel = { dragPreviews = emptyMap() },
+                        onDragCancel = { sel.dragPreviews = emptyMap() },
                         onDragCommit = { delta ->
-                            val movementRoots = if (group.id in selectedIds) selectedIds else setOf(group.id)
+                            val movementRoots = if (group.id in sel.selectedIds) sel.selectedIds else setOf(group.id)
                             val movingIds =
                                 movableSelectionObjectIds(history.workspace, movementRoots)
                                     .takeIf { group.id in it }
                                     .orEmpty()
-                            dragPreviews = emptyMap()
+                            sel.dragPreviews = emptyMap()
                             if (movingIds.isEmpty()) {
-                                statusMessage = Strings.status.unlockGroupAndAllOf()
+                                sync.statusMessage = Strings.status.unlockGroupAndAllOf()
                             } else if (delta != Vec2.Zero) {
                                 val changes =
                                     movingIds.mapNotNull { id ->
@@ -4975,12 +5033,12 @@ fun WorkspaceScreen(
                         .associateBy { it.id },
                 viewport = viewport,
                 density = density,
-                dragPreviews = dragPreviews,
-                transformPreviews = transformPreviews,
-                selectedRelationId = selectedRelationId,
+                dragPreviews = sel.dragPreviews,
+                transformPreviews = sel.transformPreviews,
+                selectedRelationId = sel.selectedRelationId,
             )
 
-            connectionDragPreview?.let { preview ->
+            sel.connectionDragPreview?.let { preview ->
                 ConnectionDragPreviewCanvas(preview = preview, density = density)
             }
 
@@ -4991,69 +5049,69 @@ fun WorkspaceScreen(
                     .associateBy { it.id },
                 viewport,
                 density,
-                dragPreviews,
-                transformPreviews,
-                selectedRelationId,
-                onLabelTarget = { selectedRelationLabelTarget = it },
-                enabled = !canvasInteractionBlocked && !brushMode && !areaSelectionMode,
+                sel.dragPreviews,
+                sel.transformPreviews,
+                sel.selectedRelationId,
+                onLabelTarget = { scoped.selectedRelationLabelTarget = it },
+                enabled = !canvasInteractionBlocked && !scoped.brushMode && !sel.areaSelectionMode,
                 onSelect = { id ->
-                    selectedIds = emptySet(); selectedRelationId = id; editingId = null
+                    sel.selectedIds = emptySet(); sel.selectedRelationId = id; sel.editingId = null
                     focusManager.clearFocus(); canvasFocusRequester.requestFocus()
                 },
             )
 
-            WorkspaceSequenceScenes(history.workspace, viewport, dragPreviews, transformPreviews)
-            (sequenceMembership.visibleNodes(history.workspace) + listOfNotNull(pendingNewNode))
+            WorkspaceSequenceScenes(history.workspace, viewport, sel.dragPreviews, sel.transformPreviews)
+            (sequenceMembership.visibleNodes(history.workspace) + listOfNotNull(sel.pendingNewNode))
                 .sortedBy { it.zIndex }
                 .forEach { node ->
-                    val previewToken = colorPreviewToken?.takeIf { colorPickerTargets?.contains(node.id) == true }
+                    val previewToken = dialogs.colorPreviewToken?.takeIf { dialogs.colorPickerTargets?.contains(node.id) == true }
                     TextNodeCard(
                         node = if (previewToken != null) node.copy(colorToken = previewToken) else node,
                         viewport = viewport,
-                        previewDelta = dragPreviews[node.id] ?: Vec2.Zero,
-                        previewTransform = transformPreviews[node.id],
-                        selected = node.id in selectedIds,
+                        previewDelta = sel.dragPreviews[node.id] ?: Vec2.Zero,
+                        previewTransform = sel.transformPreviews[node.id],
+                        selected = node.id in sel.selectedIds,
                         reduceMotion = reduceMotion,
-                        editing = editingId == node.id,
+                        editing = sel.editingId == node.id,
                         interactionEnabled = !canvasInteractionBlocked,
                         mutationEnabled = !inputBlocked,
                         tapSelectedToEdit = !compactLayout,
-                        selectionOnly = compactLayout && multiSelectionMode,
+                        selectionOnly = compactLayout && sel.multiSelectionMode,
                         onKeyboardFocus = {
-                            selectedRelationId = null
-                            if (!(compactLayout && multiSelectionMode)) selectedIds = setOf(node.id)
-                            if (editingId != node.id) editingId = null
+                            sel.selectedRelationId = null
+                            if (!(compactLayout && sel.multiSelectionMode)) sel.selectedIds = setOf(node.id)
+                            if (sel.editingId != node.id) sel.editingId = null
                         },
                         onSelect = { additive ->
-                            selectedRelationId = null
-                            selectedIds =
+                            sel.selectedRelationId = null
+                            sel.selectedIds =
                                 hierarchyAwareSelectionAfterObjectTap(
-                                    selectedIds = selectedIds,
+                                    selectedIds = sel.selectedIds,
                                     objectId = node.id,
-                                    additive = additive || (compactLayout && multiSelectionMode),
+                                    additive = additive || (compactLayout && sel.multiSelectionMode),
                                     objectsById = history.workspace.objects,
                                 )
-                            if (editingId != node.id) editingId = null
+                            if (sel.editingId != node.id) sel.editingId = null
                         },
                         onStartEditing = {
-                            selectedRelationId = null
-                            selectedIds = setOf(node.id)
-                            editingId = node.id
+                            sel.selectedRelationId = null
+                            sel.selectedIds = setOf(node.id)
+                            sel.editingId = node.id
                         },
                         onDragPreview = preview@{ delta, bypassSnapping ->
                             val selectedMovingIds =
-                                if (node.id in selectedIds) {
-                                    selectedIds
+                                if (node.id in sel.selectedIds) {
+                                    sel.selectedIds
                                 } else {
                                     setOf(node.id).also {
-                                        selectedIds = it
-                                        editingId = null
+                                        sel.selectedIds = it
+                                        sel.editingId = null
                                     }
                                 }
                             val movingIds = movableSelectionObjectIds(history.workspace, selectedMovingIds)
                             if (movingIds.isEmpty()) {
-                                dragPreviews = emptyMap()
-                                alignmentGuides = AlignmentGuides()
+                                sel.dragPreviews = emptyMap()
+                                sel.alignmentGuides = AlignmentGuides()
                                 return@preview
                             }
                             val snapResult =
@@ -5085,28 +5143,28 @@ fun WorkspaceScreen(
                                         )
                                     }
                                 }
-                            dragPreviews = movingIds.associateWith { snapResult.delta }
-                            alignmentGuides =
+                            sel.dragPreviews = movingIds.associateWith { snapResult.delta }
+                            sel.alignmentGuides =
                                 AlignmentGuides(
                                     verticalWorldX = snapResult.verticalWorldX,
                                     horizontalWorldY = snapResult.horizontalWorldY,
                                 )
                         },
                         onDragCancel = {
-                            dragPreviews = emptyMap()
-                            alignmentGuides = AlignmentGuides()
+                            sel.dragPreviews = emptyMap()
+                            sel.alignmentGuides = AlignmentGuides()
                         },
                         onDragCommit = commit@{ delta, bypassSnapping ->
                             val movingIds =
                                 movableSelectionObjectIds(
                                     history.workspace,
-                                    if (node.id in selectedIds) selectedIds else setOf(node.id),
+                                    if (node.id in sel.selectedIds) sel.selectedIds else setOf(node.id),
                                 )
-                            val committedDelta = dragPreviews[node.id] ?: delta
-                            dragPreviews = emptyMap()
-                            alignmentGuides = AlignmentGuides()
+                            val committedDelta = sel.dragPreviews[node.id] ?: delta
+                            sel.dragPreviews = emptyMap()
+                            sel.alignmentGuides = AlignmentGuides()
                             if (movingIds.isEmpty()) {
-                                statusMessage = Strings.status.unlockGroupAndAllOf()
+                                sync.statusMessage = Strings.status.unlockGroupAndAllOf()
                             } else {
                                 val appliedDelta =
                                     if (displaySettings.snapToGrid && !bypassSnapping) {
@@ -5137,12 +5195,12 @@ fun WorkspaceScreen(
                                         changes = changes,
                                     )
                                 val reparentNodes =
-                                    selectedIds
+                                    sel.selectedIds
                                         .mapNotNull { id -> history.workspace.objectById(id) as? TextNode }
                                         .takeIf { selectedNodes ->
                                             selectedNodes.isNotEmpty() &&
-                                                selectedNodes.size == selectedIds.size &&
-                                                movingIds == selectedIds
+                                                selectedNodes.size == sel.selectedIds.size &&
+                                                movingIds == sel.selectedIds
                                         }
                                 val nextParentId =
                                     reparentNodes?.let { selectedNodes ->
@@ -5191,27 +5249,27 @@ fun WorkspaceScreen(
                             }
                         },
                         onTextCommit = { text ->
-                            if (pendingNewNode?.id == node.id) {
+                            if (sel.pendingNewNode?.id == node.id) {
                                 val committedNode = commitNewNodeDraft(node, text)
                                 if (committedNode == null) {
-                                    pendingNewNode = null
-                                    editingId = null
-                                    selectedIds = emptySet()
-                                    statusMessage =
-                                        if (submissionQueue.isEmpty) {
+                                    sel.pendingNewNode = null
+                                    sel.editingId = null
+                                    sel.selectedIds = emptySet()
+                                    sync.statusMessage =
+                                        if (sync.submissionQueue.isEmpty) {
                                             Strings.status.draftDiscardedAllChangesSaved()
                                         } else {
-                                            Strings.status.draftDiscardedSavingChanges(submissionQueue.size)
+                                            Strings.status.draftDiscardedSavingChanges(sync.submissionQueue.size)
                                         }
                                 } else {
-                                    pendingNewNode = committedNode
+                                    sel.pendingNewNode = committedNode
                                     dispatchOperation(CreateObjectsOperation("create-${node.id.value}", listOf(committedNode)),
                                         onSaved = {
-                                            pendingNewNode = null
-                                            editingId = null
-                                            selectedIds = setOf(node.id)
+                                            sel.pendingNewNode = null
+                                            sel.editingId = null
+                                            sel.selectedIds = setOf(node.id)
                                         },
-                                        onFailed = { editingId = node.id })
+                                        onFailed = { sel.editingId = node.id })
                                 }
                             } else if (text != node.text) {
                                 dispatchOperation(
@@ -5220,11 +5278,11 @@ fun WorkspaceScreen(
                                         changes = listOf(TextChange(node.id, node.version, node.text,
                                             text.ifBlank { Strings.content.untitledThought() })),
                                     ),
-                                    onSaved = { editingId = null },
-                                    onFailed = { editingId = node.id },
+                                    onSaved = { sel.editingId = null },
+                                    onFailed = { sel.editingId = node.id },
                                 )
                             } else {
-                                editingId = null
+                                sel.editingId = null
                             }
                             canvasFocusRequester.requestFocus()
                         },
@@ -5232,45 +5290,45 @@ fun WorkspaceScreen(
                 }
 
             val externalNodes = history.workspace.objects.values.filterIsInstance<cg.creamgod.boarderless.domain.model.ExternalMediaNode>()
-            val giphyReferences = remember(session?.userId, session?.clientId, session?.workspace?.id, externalGiphyKey, presenceActivity.epoch) { GiphyVisibleReferences() }
-            val giphyClient = remember(giphyReferences) { GiphyClient(externalGiphyKey) }
-            SideEffect { giphyRetryAction = { giphyReferences.retry(it) } }
+            val giphyReferences = remember(sync.session?.userId, sync.session?.clientId, sync.session?.workspace?.id, dialogs.externalGiphyKey, presenceActivity.epoch) { GiphyVisibleReferences() }
+            val giphyClient = remember(giphyReferences) { GiphyClient(dialogs.externalGiphyKey) }
+            SideEffect { dialogs.giphyRetryAction = { giphyReferences.retry(it) } }
             DisposableEffect(giphyClient) { onDispose { giphyClient.close() } }
-            val giphyOwner = session
-            val giphyKey = externalGiphyKey
+            val giphyOwner = sync.session
+            val giphyKey = dialogs.externalGiphyKey
             val giphyEpoch = presenceActivity.epoch
             fun giphyScopeCurrent(): Boolean = giphyOwner != null &&
-                session?.userId == giphyOwner.userId && session?.clientId == giphyOwner.clientId &&
-                session?.workspace?.id == giphyOwner.workspace.id && history.workspace.id == giphyOwner.workspace.id && externalGiphyKey == giphyKey &&
-                !connectionFailed && !workspaceSwitchInProgress && mediaActivityAllowsPublication(presenceActivityFlow.value, giphyEpoch)
-            val visibleReferences = visibleGiphyReferences(externalNodes, viewport, canvasSize, transformPreviews,
-                presenceActivity.copy(available = giphyScopeCurrent()), dragPreviews)
+                sync.session?.userId == giphyOwner.userId && sync.session?.clientId == giphyOwner.clientId &&
+                sync.session?.workspace?.id == giphyOwner.workspace.id && history.workspace.id == giphyOwner.workspace.id && dialogs.externalGiphyKey == giphyKey &&
+                !sync.connectionFailed && !directory.workspaceSwitchInProgress && mediaActivityAllowsPublication(presenceActivityFlow.value, giphyEpoch)
+            val visibleReferences = visibleGiphyReferences(externalNodes, viewport, sel.canvasSize, sel.transformPreviews,
+                presenceActivity.copy(available = giphyScopeCurrent()), sel.dragPreviews)
             key(giphyReferences) {
                 val resolutions by giphyReferences.entries.collectAsState()
                 val retryRevision by giphyReferences.retryRevision.collectAsState()
                 LaunchedEffect(giphyReferences, visibleReferences, retryRevision) {
                     giphyReferences.replaceVisible(visibleReferences)
-                    if (externalGiphyKey.isNotBlank() && giphyScopeCurrent()) {
+                    if (dialogs.externalGiphyKey.isNotBlank() && giphyScopeCurrent()) {
                         delay(150) // Coalesce viewport motion; a changed set cancels this wave.
                         giphyReferences.resolvePendingWhenActive(::giphyScopeCurrent, giphyClient::resolveReferences)
                     }
                 }
                 externalNodes.forEach { node -> key(giphyReferences, node.id) {
-                    ExternalMediaNodeCard(node, viewport, canvasSize, dragPreviews[node.id] ?: Vec2.Zero, transformPreviews[node.id], externalGiphyKey.isNotBlank(),
+                    ExternalMediaNodeCard(node, viewport, sel.canvasSize, sel.dragPreviews[node.id] ?: Vec2.Zero, sel.transformPreviews[node.id], dialogs.externalGiphyKey.isNotBlank(),
                         resolutions[node.reference] ?: GiphyReferenceResolution.Pending,
-                        mediaImportRuntime, reduceMotion, node.id in selectedIds, !canvasInteractionBlocked, !inputBlocked,
+                        mediaImportRuntime, reduceMotion, node.id in sel.selectedIds, !canvasInteractionBlocked, !inputBlocked,
                         canPublish = { giphyScopeCurrent() &&
                             (history.workspace.objects[node.id] as? cg.creamgod.boarderless.domain.model.ExternalMediaNode)?.reference == node.reference &&
                             giphyReferences.entries.value[node.reference] == resolutions[node.reference] },
-                        onSelect = { selectedRelationId = null; editingId = null; selectedIds = setOf(node.id) },
+                        onSelect = { sel.selectedRelationId = null; sel.editingId = null; sel.selectedIds = setOf(node.id) },
                         onDragPreview = { delta ->
                             val movingIds = movableSelectionObjectIds(history.workspace, setOf(node.id))
-                            dragPreviews = movingIds.associateWith { delta }
+                            sel.dragPreviews = movingIds.associateWith { delta }
                         },
-                        onDragCancel = { dragPreviews = emptyMap() },
+                        onDragCancel = { sel.dragPreviews = emptyMap() },
                         onDragCommit = commit@{ delta ->
-                            val committedDelta = dragPreviews[node.id] ?: delta
-                            dragPreviews = emptyMap()
+                            val committedDelta = sel.dragPreviews[node.id] ?: delta
+                            sel.dragPreviews = emptyMap()
                             val current = history.workspace.objectById(node.id) ?: return@commit
                             if (inputBlocked || current.locked || current.version != node.version || committedDelta == Vec2.Zero) return@commit
                             dispatchOperation(TransformObjectsOperation("move-giphy-${node.id.value}-${history.workspace.version}",
@@ -5285,51 +5343,51 @@ fun WorkspaceScreen(
                 .forEach { node ->
                     MediaNodeCard(
                         node = node,
-                        asset = workspaceAssets[node.assetId],
-                        session = session,
+                        asset = directory.workspaceAssets[node.assetId],
+                        session = sync.session,
                         mediaRuntime = mediaImportRuntime,
                         reduceMotion = reduceMotion,
-                        canvasSize = canvasSize,
+                        canvasSize = sel.canvasSize,
                         viewport = viewport,
-                        previewDelta = dragPreviews[node.id] ?: Vec2.Zero,
-                        previewTransform = transformPreviews[node.id],
-                        selected = node.id in selectedIds,
+                        previewDelta = sel.dragPreviews[node.id] ?: Vec2.Zero,
+                        previewTransform = sel.transformPreviews[node.id],
+                        selected = node.id in sel.selectedIds,
                         interactionEnabled = !canvasInteractionBlocked,
                         mutationEnabled = !inputBlocked,
-                        selectionOnly = compactLayout && multiSelectionMode,
+                        selectionOnly = compactLayout && sel.multiSelectionMode,
                         onSelect = { additive ->
-                            selectedRelationId = null
-                            editingId = null
-                            selectedIds =
+                            sel.selectedRelationId = null
+                            sel.editingId = null
+                            sel.selectedIds =
                                 hierarchyAwareSelectionAfterObjectTap(
-                                    selectedIds = selectedIds,
+                                    selectedIds = sel.selectedIds,
                                     objectId = node.id,
-                                    additive = additive || (compactLayout && multiSelectionMode),
+                                    additive = additive || (compactLayout && sel.multiSelectionMode),
                                     objectsById = history.workspace.objects,
                                 )
                         },
                         onDragPreview = { delta ->
                             val roots =
-                                if (node.id in selectedIds) {
-                                    selectedIds
+                                if (node.id in sel.selectedIds) {
+                                    sel.selectedIds
                                 } else {
                                     setOf(node.id).also {
-                                        selectedIds = it
-                                        editingId = null
+                                        sel.selectedIds = it
+                                        sel.editingId = null
                                     }
                                 }
                             val movingIds = movableSelectionObjectIds(history.workspace, roots)
-                            dragPreviews = movingIds.associateWith { delta }
+                            sel.dragPreviews = movingIds.associateWith { delta }
                         },
-                        onDragCancel = { dragPreviews = emptyMap() },
+                        onDragCancel = { sel.dragPreviews = emptyMap() },
                         onDragCommit = commit@{ delta ->
                             val movingIds =
                                 movableSelectionObjectIds(
                                     history.workspace,
-                                    if (node.id in selectedIds) selectedIds else setOf(node.id),
+                                    if (node.id in sel.selectedIds) sel.selectedIds else setOf(node.id),
                                 )
-                            val committedDelta = dragPreviews[node.id] ?: delta
-                            dragPreviews = emptyMap()
+                            val committedDelta = sel.dragPreviews[node.id] ?: delta
+                            sel.dragPreviews = emptyMap()
                             if (movingIds.isEmpty() || committedDelta == Vec2.Zero) return@commit
                             val changes =
                                 movingIds.mapNotNull { id ->
@@ -5355,25 +5413,25 @@ fun WorkspaceScreen(
                     )
                 }
 
-            AlignmentGuideCanvas(alignmentGuides, viewport, density)
+            AlignmentGuideCanvas(sel.alignmentGuides, viewport, density)
 
-            if (editingId == null && !inputBlocked) {
-                selectedIds
+            if (sel.editingId == null && !inputBlocked) {
+                sel.selectedIds
                     .singleOrNull()
                     ?.let(history.workspace::objectById)
                     ?.let { it as? TextNode }
-                    ?.takeUnless { it.locked || (compactLayout && multiSelectionMode) }
+                    ?.takeUnless { it.locked || (compactLayout && sel.multiSelectionMode) }
                     ?.let { node ->
                         NodeTransformHandles(
                             node = node,
                             objectLabel = node.text,
-                            previewTransform = transformPreviews[node.id] ?: node.transform,
+                            previewTransform = sel.transformPreviews[node.id] ?: node.transform,
                             viewport = viewport,
                             largeTouchTargets = compactLayout,
-                            onPreview = { transformPreviews = mapOf(node.id to it) },
-                            onCancel = { transformPreviews = emptyMap() },
+                            onPreview = { sel.transformPreviews = mapOf(node.id to it) },
+                            onCancel = { sel.transformPreviews = emptyMap() },
                             onResizeCommit = { after ->
-                                transformPreviews = emptyMap()
+                                sel.transformPreviews = emptyMap()
                                 if (after != node.transform) {
                                     dispatchOperation(
                                         TransformObjectsOperation(
@@ -5387,7 +5445,7 @@ fun WorkspaceScreen(
                                 }
                             },
                             onRotateCommit = { after ->
-                                transformPreviews = emptyMap()
+                                sel.transformPreviews = emptyMap()
                                 if (after != node.transform) {
                                     dispatchOperation(
                                         TransformObjectsOperation(
@@ -5410,7 +5468,7 @@ fun WorkspaceScreen(
                                         sourceId = sourceId,
                                         worldPoint = viewport.screenToWorld(end),
                                     )
-                                connectionDragPreview =
+                                sel.connectionDragPreview =
                                     ConnectionDragPreview(
                                         sourceId = sourceId,
                                         startScreen = start,
@@ -5418,17 +5476,17 @@ fun WorkspaceScreen(
                                         targetId = targetId,
                                     )
                             },
-                            onConnectionCancel = { connectionDragPreview = null },
+                            onConnectionCancel = { sel.connectionDragPreview = null },
                             onConnectionOpenPicker = {
-                                showCommandPalette = true
-                                commandPaletteQuery = Strings.palette.connectionSearchQuery()
-                                showSchemeLibrary = false
-                                showComponentLibrary = false
-                                showWorkspaceSwitcher = false
-                                showMembersPanel = false
-                                showLayersPanel = false
-                                showHistoryPanel = false
-                                showCompactMenu = false
+                                panels.showCommandPalette = true
+                                panels.commandPaletteQuery = Strings.palette.connectionSearchQuery()
+                                panels.showSchemeLibrary = false
+                                panels.showComponentLibrary = false
+                                panels.showWorkspaceSwitcher = false
+                                panels.showMembersPanel = false
+                                panels.showLayersPanel = false
+                                panels.showHistoryPanel = false
+                                panels.showCompactMenu = false
                             },
                             onConnectionCommit = { end ->
                                 val targetId =
@@ -5439,39 +5497,39 @@ fun WorkspaceScreen(
                                         sourceId = node.id,
                                         worldPoint = viewport.screenToWorld(end),
                                     )
-                                connectionDragPreview = null
+                                sel.connectionDragPreview = null
                                 val target = targetId?.let(history.workspace::objectById)
                                 if (target == null) {
-                                    statusMessage = Strings.status.dropConnectorOnAnotherThought()
+                                    sync.statusMessage = Strings.status.dropConnectorOnAnotherThought()
                                 } else {
                                     connectNodes(node, target, "relates", RelationDirection.Forward) { relationId ->
-                                        selectedIds = emptySet()
-                                        selectedRelationId = relationId
+                                        sel.selectedIds = emptySet()
+                                        sel.selectedRelationId = relationId
                                     }
                                 }
                             },
                         )
                     }
                 WorkspacePresenceOverlay(visiblePresence.peers, viewport, history.workspace)
-                selectedIds
+                sel.selectedIds
                     .singleOrNull()
                     ?.let(history.workspace::objectById)
                     ?.takeIf { it is MediaNode || it is cg.creamgod.boarderless.domain.model.ExternalMediaNode }
-                    ?.takeUnless { it.locked || (compactLayout && multiSelectionMode) }
+                    ?.takeUnless { it.locked || (compactLayout && sel.multiSelectionMode) }
                     ?.let { node ->
                         NodeTransformHandles(
                             node = node,
                             objectLabel = node.connectionTitle,
                             connectionEnabled = true,
-                            previewTransform = (transformPreviews[node.id] ?: node.transform).let { transform ->
-                                transform.copy(position = transform.position + (dragPreviews[node.id] ?: Vec2.Zero))
+                            previewTransform = (sel.transformPreviews[node.id] ?: node.transform).let { transform ->
+                                transform.copy(position = transform.position + (sel.dragPreviews[node.id] ?: Vec2.Zero))
                             },
                             viewport = viewport,
                             largeTouchTargets = compactLayout,
-                            onPreview = { transformPreviews = mapOf(node.id to it) },
-                            onCancel = { transformPreviews = emptyMap() },
+                            onPreview = { sel.transformPreviews = mapOf(node.id to it) },
+                            onCancel = { sel.transformPreviews = emptyMap() },
                             onResizeCommit = { after ->
-                                transformPreviews = emptyMap()
+                                sel.transformPreviews = emptyMap()
                                 if (after != node.transform) {
                                     dispatchOperation(
                                         TransformObjectsOperation(
@@ -5485,7 +5543,7 @@ fun WorkspaceScreen(
                                 }
                             },
                             onRotateCommit = { after ->
-                                transformPreviews = emptyMap()
+                                sel.transformPreviews = emptyMap()
                                 if (after != node.transform) {
                                     dispatchOperation(
                                         TransformObjectsOperation(
@@ -5499,7 +5557,7 @@ fun WorkspaceScreen(
                                 }
                             },
                             onConnectionPreview = { start, end ->
-                                connectionDragPreview =
+                                sel.connectionDragPreview =
                                     ConnectionDragPreview(
                                         sourceId = node.id,
                                         startScreen = start,
@@ -5512,21 +5570,21 @@ fun WorkspaceScreen(
                                             ),
                                     )
                             },
-                            onConnectionCancel = { connectionDragPreview = null },
+                            onConnectionCancel = { sel.connectionDragPreview = null },
                             onConnectionOpenPicker = {
-                                showCommandPalette = true
-                                commandPaletteQuery = Strings.palette.connectionSearchQuery()
+                                panels.showCommandPalette = true
+                                panels.commandPaletteQuery = Strings.palette.connectionSearchQuery()
                             },
                             onConnectionCommit = { end ->
                                 val targetId = connectorDropTargetId(history.workspace.objects.values, node.id, viewport.screenToWorld(end))
-                                connectionDragPreview = null
+                                sel.connectionDragPreview = null
                                 val target = targetId?.let(history.workspace::objectById)
                                 if (target == null) {
-                                    statusMessage = Strings.status.dropConnectorOnAnotherThought()
+                                    sync.statusMessage = Strings.status.dropConnectorOnAnotherThought()
                                 } else {
                                     connectNodes(node, target, "relates", RelationDirection.Forward) { relationId ->
-                                        selectedIds = emptySet()
-                                        selectedRelationId = relationId
+                                        sel.selectedIds = emptySet()
+                                        sel.selectedRelationId = relationId
                                     }
                                 }
                             },
@@ -5535,7 +5593,7 @@ fun WorkspaceScreen(
             }
 
             if (repository.supportsRelationGeometry) {
-                selectedRelationId?.let(history.workspace::relationById)?.let { relation ->
+                sel.selectedRelationId?.let(history.workspace::relationById)?.let { relation ->
                     val rendered = renderingRelations.single { it.id == relation.id }
                     RelationGeometryDragHandles(
                         relation,
@@ -5543,16 +5601,16 @@ fun WorkspaceScreen(
                         history.workspace,
                         viewport,
                         density,
-                        selectedRelationLabelTarget,
+                        scoped.selectedRelationLabelTarget,
                         enabled =
                             relationEndpointsUnlocked(history.workspace, relation.sourceObjectId, relation.targetObjectId) &&
-                                !relationMutationBarrier && !brushMode && !areaSelectionMode && !multiSelectionMode &&
-                                !sequenceMembership.blocksMutation(emptySet(), selectedRelationId) &&
-                                !(repository.awaitsDraftPublication && (syncInProgress || !submissionQueue.isEmpty)) &&
-                                editingId == null && pendingNewNode == null && dragPreviews.isEmpty() &&
-                                transformPreviews.isEmpty(),
+                                !relationMutationBarrier && !scoped.brushMode && !sel.areaSelectionMode && !sel.multiSelectionMode &&
+                                !sequenceMembership.blocksMutation(emptySet(), sel.selectedRelationId) &&
+                                !(repository.awaitsDraftPublication && (sync.syncInProgress || !sync.submissionQueue.isEmpty)) &&
+                                sel.editingId == null && sel.pendingNewNode == null && sel.dragPreviews.isEmpty() &&
+                                sel.transformPreviews.isEmpty(),
                         onBegin = { handle, token ->
-                            val opened = session?.takeIf { relationGeometryDrag == null }
+                            val opened = sync.session?.takeIf { scoped.relationGeometryDrag == null }
                             val gesture =
                                 opened?.let {
                                     runCatching {
@@ -5566,15 +5624,15 @@ fun WorkspaceScreen(
                                         )
                                     }.getOrNull()
                                 }
-                            if (gesture != null) relationGeometryDrag = gesture
+                            if (gesture != null) scoped.relationGeometryDrag = gesture
                             gesture != null
                         },
                         onMove = { token, delta ->
-                            val gesture = relationGeometryDrag?.takeIf { it.operationId == token }
+                            val gesture = scoped.relationGeometryDrag?.takeIf { it.operationId == token }
                             if (gesture != null) {
-                                relationGeometryDrag =
+                                scoped.relationGeometryDrag =
                                     if (gesture.matches(
-                                            session,
+                                            sync.session,
                                             history.workspace,
                                             viewport,
                                         )
@@ -5586,47 +5644,47 @@ fun WorkspaceScreen(
                             }
                         },
                         onEnd = { token ->
-                            val gesture = relationGeometryDrag?.takeIf { it.operationId == token }
+                            val gesture = scoped.relationGeometryDrag?.takeIf { it.operationId == token }
                             val operation =
                                 if (gesture != null &&
                                     !relationMutationBarrier
                                 ) {
-                                    runCatching { gesture.operation(session, history.workspace, viewport) }.getOrNull()
+                                    runCatching { gesture.operation(sync.session, history.workspace, viewport) }.getOrNull()
                                 } else {
                                     null
                                 }
-                            if (relationGeometryDrag?.operationId == token) relationGeometryDrag = null
+                            if (scoped.relationGeometryDrag?.operationId == token) scoped.relationGeometryDrag = null
                             if (operation != null) dispatchOperation(operation)
                         },
-                        onCancel = { token -> if (relationGeometryDrag?.operationId == token) relationGeometryDrag = null },
+                        onCancel = { token -> if (scoped.relationGeometryDrag?.operationId == token) scoped.relationGeometryDrag = null },
                     )
                 }
             }
-            if (areaSelectionMode && !canvasInteractionBlocked && !brushMode) {
+            if (sel.areaSelectionMode && !canvasInteractionBlocked && !scoped.brushMode) {
                 AreaSelectionLayer(viewport, { viewport = it },
-                    onChange = { start, end -> marquee = Marquee(start, end) },
-                    onCancel = { marquee = null }, onCommit = ::commitCanvasMarquee)
+                    onChange = { start, end -> sel.marquee = Marquee(start, end) },
+                    onCancel = { sel.marquee = null }, onCommit = ::commitCanvasMarquee)
             }
             CanvasBrushControls(
-                supported = repository.supportsVectorPaths, active = brushMode,
-                enabled = !inputBlocked && submissionQueue.isEmpty && !syncInProgress,
+                supported = repository.supportsVectorPaths, active = scoped.brushMode,
+                enabled = !inputBlocked && sync.submissionQueue.isEmpty && !sync.syncInProgress,
                 viewport = viewport,
-                readLive = { PenCanvasLive(session, history.workspace,
-                    !canvasInteractionBlocked && session?.canEditContent == true && !mediaImportBusy && !syncInProgress && submissionQueue.isEmpty) },
+                readLive = { PenCanvasLive(sync.session, history.workspace,
+                    !canvasInteractionBlocked && sync.session?.canEditContent == true && !dialogs.mediaImportBusy && !sync.syncInProgress && sync.submissionQueue.isEmpty) },
                 commit = { operation, target ->
                     if (executeAwaited(operation)) {
-                        brushUi.lastObjectId = target; selectedIds = emptySet(); selectedRelationId = null; true
+                        brushUi.lastObjectId = target; sel.selectedIds = emptySet(); sel.selectedRelationId = null; true
                     } else false
                 },
                 onClose = {
-                    brushMode = false
-                    selectedIds = brushUi.lastObjectId?.takeIf { history.workspace.objectById(it) != null }?.let(::setOf).orEmpty()
+                    scoped.brushMode = false
+                    sel.selectedIds = brushUi.lastObjectId?.takeIf { history.workspace.objectById(it) != null }?.let(::setOf).orEmpty()
                 },
                 onToolbarHeight = { brushUi.toolbarHeightPx = it },
                 onStart = {
-                    editingId = null; focusManager.clearFocus(); selectedIds = emptySet(); selectedRelationId = null
-                    areaSelectionMode = false; marquee = null
-                    brushUi.lastObjectId = null; compactInspectorExpanded = false; brushMode = true
+                    sel.editingId = null; focusManager.clearFocus(); sel.selectedIds = emptySet(); sel.selectedRelationId = null
+                    sel.areaSelectionMode = false; sel.marquee = null
+                    brushUi.lastObjectId = null; panels.compactInspectorExpanded = false; scoped.brushMode = true
                 },
             )
         } // Canvas-only observer excludes all sibling panels and input fields below.
@@ -5634,9 +5692,9 @@ fun WorkspaceScreen(
 
     // Toolbars, menus, layers, history and workspace switcher.
     val workspaceToolbarLayer: @Composable BoxScope.() -> Unit = {
-        LaunchedEffect(compactLayout, compactModalVisible, showCommandPalette) {
-            if (compactLayout && (compactModalVisible || showCommandPalette)) {
-                compactInspectorExpanded = false
+        LaunchedEffect(compactLayout, compactModalVisible, panels.showCommandPalette) {
+            if (compactLayout && (compactModalVisible || panels.showCommandPalette)) {
+                panels.compactInspectorExpanded = false
             }
         }
         if (compactModalVisible) {
@@ -5646,23 +5704,23 @@ fun WorkspaceScreen(
                         .fillMaxSize()
                         .background(colors.contentText.copy(alpha = 0.14f))
                         .clickable {
-                            showCompactMenu = false
-                            showWorkspaceSwitcher = false
-                            workspaceDeleteArmed = false
-                            showMembersPanel = false
-                            memberRemoveArmed = null
-                            showComponentLibrary = false
-                            libraryDragPreview = null
-                            showSchemeLibrary = false
-                            showLayersPanel = false
-                            showHistoryPanel = false
+                            panels.showCompactMenu = false
+                            panels.showWorkspaceSwitcher = false
+                            directory.workspaceDeleteArmed = false
+                            panels.showMembersPanel = false
+                            directory.memberRemoveArmed = null
+                            panels.showComponentLibrary = false
+                            sel.libraryDragPreview = null
+                            panels.showSchemeLibrary = false
+                            panels.showLayersPanel = false
+                            panels.showHistoryPanel = false
                             focusManager.clearFocus()
                             canvasFocusRequester.requestFocus()
                         },
             )
         }
 
-        if (shouldShowDesktopCanvasToolbar(canvasSize.width, canvasSize.height, density)) {
+        if (shouldShowDesktopCanvasToolbar(sel.canvasSize.width, sel.canvasSize.height, density)) {
             GlassSurface(
                 modifier =
                     Modifier
@@ -5680,15 +5738,15 @@ fun WorkspaceScreen(
                     ShellButton(
                         Strings.aiProbe.title(),
                         icon = ShellIcon.Search,
-                        enabled = !canvasInteractionBlocked && submissionQueue.isEmpty && !syncInProgress,
-                        onClick = { showAiUnderstanding = true },
+                        enabled = !canvasInteractionBlocked && sync.submissionQueue.isEmpty && !sync.syncInProgress,
+                        onClick = { scoped.showAiUnderstanding = true },
                     )
-                    if (connectionFailed) {
+                    if (sync.connectionFailed) {
                         ShellButton(
                             label = Strings.toolbar.retryConnection(),
                             icon = ShellIcon.Retry,
                             accent = true,
-                            onClick = { connectionAttempt += 1 },
+                            onClick = { sync.connectionAttempt += 1 },
                         )
                     } else {
                         ShellButton(
@@ -5701,16 +5759,16 @@ fun WorkspaceScreen(
                     }
                     if (mediaImportRuntime.selectSource != null) {
                         ShellButton(
-                            label = if (mediaImportBusy) mediaImportLabel else Strings.media.importMedia(),
+                            label = if (dialogs.mediaImportBusy) dialogs.mediaImportLabel else Strings.media.importMedia(),
                             icon = ShellIcon.Library,
                             enabled = !inputBlocked && workspaceChangeAllowed,
                             onClick = ::startMediaImport,
                         )
-                        if (mediaImportBusy) {
+                        if (dialogs.mediaImportBusy) {
                             ShellButton(
                                 label = Strings.media.cancelImport(),
                                 icon = ShellIcon.Close,
-                                onClick = { mediaImportJob?.cancel() },
+                                onClick = { dialogs.mediaImportJob?.cancel() },
                             )
                         }
                     }
@@ -5718,114 +5776,114 @@ fun WorkspaceScreen(
                         label = Strings.toolbar.search(),
                         hint = Strings.toolbar.searchShortcut(),
                         icon = ShellIcon.Search,
-                        accent = showCommandPalette,
+                        accent = panels.showCommandPalette,
                         onClick = {
-                            showCommandPalette = true
-                            showSchemeLibrary = false
-                            showComponentLibrary = false
-                            showWorkspaceSwitcher = false
-                            showMembersPanel = false
-                            showLayersPanel = false
-                            showHistoryPanel = false
-                            commandPaletteQuery = ""
+                            panels.showCommandPalette = true
+                            panels.showSchemeLibrary = false
+                            panels.showComponentLibrary = false
+                            panels.showWorkspaceSwitcher = false
+                            panels.showMembersPanel = false
+                            panels.showLayersPanel = false
+                            panels.showHistoryPanel = false
+                            panels.commandPaletteQuery = ""
                         },
                     )
                     ShellButton(
                         label = Strings.toolbar.layers(),
                         icon = ShellIcon.Layers,
-                        accent = showLayersPanel,
-                        enabled = session != null && !connectionFailed,
+                        accent = panels.showLayersPanel,
+                        enabled = sync.session != null && !sync.connectionFailed,
                         onClick = {
-                            showLayersPanel = !showLayersPanel
-                            if (showLayersPanel) {
-                                showHistoryPanel = false
-                                showWorkspaceSwitcher = false
-                                showMembersPanel = false
-                                showComponentLibrary = false
-                                showSchemeLibrary = false
+                            panels.showLayersPanel = !panels.showLayersPanel
+                            if (panels.showLayersPanel) {
+                                panels.showHistoryPanel = false
+                                panels.showWorkspaceSwitcher = false
+                                panels.showMembersPanel = false
+                                panels.showComponentLibrary = false
+                                panels.showSchemeLibrary = false
                             }
                         },
                     )
                     ShellButton(
                         label = Strings.toolbar.history(),
                         icon = ShellIcon.History,
-                        accent = showHistoryPanel,
-                        enabled = session != null && !connectionFailed,
+                        accent = panels.showHistoryPanel,
+                        enabled = sync.session != null && !sync.connectionFailed,
                         onClick = {
-                            showHistoryPanel = !showHistoryPanel
-                            if (showHistoryPanel) {
-                                showLayersPanel = false
-                                showWorkspaceSwitcher = false
-                                showMembersPanel = false
-                                showComponentLibrary = false
-                                showSchemeLibrary = false
+                            panels.showHistoryPanel = !panels.showHistoryPanel
+                            if (panels.showHistoryPanel) {
+                                panels.showLayersPanel = false
+                                panels.showWorkspaceSwitcher = false
+                                panels.showMembersPanel = false
+                                panels.showComponentLibrary = false
+                                panels.showSchemeLibrary = false
                             }
                         },
                     )
                     ShellButton(
-                        label = if (workspaceSwitchInProgress) Strings.toolbar.opening() else Strings.toolbar.spaces(),
+                        label = if (directory.workspaceSwitchInProgress) Strings.toolbar.opening() else Strings.toolbar.spaces(),
                         icon = ShellIcon.Workspaces,
-                        accent = showWorkspaceSwitcher,
-                        enabled = ((session != null && !connectionFailed) || onChooseStorageMode != null) && !workspaceSwitchInProgress,
+                        accent = panels.showWorkspaceSwitcher,
+                        enabled = ((sync.session != null && !sync.connectionFailed) || onChooseStorageMode != null) && !directory.workspaceSwitchInProgress,
                         onClick = {
-                            showWorkspaceSwitcher = !showWorkspaceSwitcher
-                            if (showWorkspaceSwitcher) {
-                                showMembersPanel = false
-                                showSchemeLibrary = false
-                                showComponentLibrary = false
-                                showLayersPanel = false
-                                showHistoryPanel = false
-                                workspaceRenameDraft = session?.workspace?.title.orEmpty()
-                                workspaceDeleteArmed = false
+                            panels.showWorkspaceSwitcher = !panels.showWorkspaceSwitcher
+                            if (panels.showWorkspaceSwitcher) {
+                                panels.showMembersPanel = false
+                                panels.showSchemeLibrary = false
+                                panels.showComponentLibrary = false
+                                panels.showLayersPanel = false
+                                panels.showHistoryPanel = false
+                                directory.workspaceRenameDraft = sync.session?.workspace?.title.orEmpty()
+                                directory.workspaceDeleteArmed = false
                             }
                         },
                     )
                     ShellButton(
                         label = Strings.members.members(),
                         icon = ShellIcon.Members,
-                        accent = showMembersPanel,
-                        enabled = session != null && !connectionFailed,
+                        accent = panels.showMembersPanel,
+                        enabled = sync.session != null && !sync.connectionFailed,
                         onClick = {
-                            showMembersPanel = !showMembersPanel
-                            if (showMembersPanel) {
-                                showWorkspaceSwitcher = false
-                                showSchemeLibrary = false
-                                showComponentLibrary = false
-                                showLayersPanel = false
-                                showHistoryPanel = false
-                                memberRemoveArmed = null
+                            panels.showMembersPanel = !panels.showMembersPanel
+                            if (panels.showMembersPanel) {
+                                panels.showWorkspaceSwitcher = false
+                                panels.showSchemeLibrary = false
+                                panels.showComponentLibrary = false
+                                panels.showLayersPanel = false
+                                panels.showHistoryPanel = false
+                                directory.memberRemoveArmed = null
                             }
                         },
                     )
                     ShellButton(
                         label = Strings.toolbar.library(),
                         icon = ShellIcon.Library,
-                        accent = showComponentLibrary,
+                        accent = panels.showComponentLibrary,
                         enabled = !inputBlocked,
                         onClick = {
-                            showComponentLibrary = !showComponentLibrary
-                            if (showComponentLibrary) {
-                                showMembersPanel = false
-                                showSchemeLibrary = false
-                                showWorkspaceSwitcher = false
-                                showLayersPanel = false
-                                showHistoryPanel = false
+                            panels.showComponentLibrary = !panels.showComponentLibrary
+                            if (panels.showComponentLibrary) {
+                                panels.showMembersPanel = false
+                                panels.showSchemeLibrary = false
+                                panels.showWorkspaceSwitcher = false
+                                panels.showLayersPanel = false
+                                panels.showHistoryPanel = false
                             }
                         },
                     )
                     ShellButton(
                         label = Strings.toolbar.schemes(),
                         icon = ShellIcon.Schemes,
-                        accent = showSchemeLibrary,
+                        accent = panels.showSchemeLibrary,
                         enabled = !inputBlocked,
                         onClick = {
-                            showSchemeLibrary = !showSchemeLibrary
-                            if (showSchemeLibrary) {
-                                showMembersPanel = false
-                                showComponentLibrary = false
-                                showWorkspaceSwitcher = false
-                                showLayersPanel = false
-                                showHistoryPanel = false
+                            panels.showSchemeLibrary = !panels.showSchemeLibrary
+                            if (panels.showSchemeLibrary) {
+                                panels.showMembersPanel = false
+                                panels.showComponentLibrary = false
+                                panels.showWorkspaceSwitcher = false
+                                panels.showLayersPanel = false
+                                panels.showHistoryPanel = false
                             }
                         },
                     )
@@ -5844,7 +5902,7 @@ fun WorkspaceScreen(
                     ShellButton(
                         label = Strings.toolbar.delete(),
                         icon = ShellIcon.Delete,
-                        enabled = !inputBlocked && (selectedIds.isNotEmpty() || selectedRelationId != null),
+                        enabled = !inputBlocked && (sel.selectedIds.isNotEmpty() || sel.selectedRelationId != null),
                         onClick = ::deleteSelection,
                     )
                     ShellButton(
@@ -5871,12 +5929,12 @@ fun WorkspaceScreen(
                         onClick = ::fitContent,
                     )
                     ShellButton(
-                        label = if (areaSelectionMode) Strings.toolbar.areaSelectOn() else Strings.toolbar.areaSelect(),
+                        label = if (sel.areaSelectionMode) Strings.toolbar.areaSelectOn() else Strings.toolbar.areaSelect(),
                         icon = ShellIcon.AreaSelect,
-                        accent = areaSelectionMode,
+                        accent = sel.areaSelectionMode,
                         onClick = {
-                            areaSelectionMode = !areaSelectionMode
-                            if (!areaSelectionMode) marquee = null
+                            sel.areaSelectionMode = !sel.areaSelectionMode
+                            if (!sel.areaSelectionMode) sel.marquee = null
                         },
                     )
                     ShellButton(
@@ -5892,7 +5950,7 @@ fun WorkspaceScreen(
                     ShellButton(
                         label = Strings.toolbar.canvas(),
                         icon = ShellIcon.CanvasStyle,
-                        accent = showCanvasBackgroundPicker,
+                        accent = panels.showCanvasBackgroundPicker,
                         onClick = { openCanvasBackgroundPicker() },
                     )
                     ShellButton(Strings.canvasBackground.gridTitle(), icon = ShellIcon.Grid,
@@ -5902,7 +5960,7 @@ fun WorkspaceScreen(
             }
         }
 
-        if (shouldShowCompactMenuEntry(compactLayout, compactModalVisible, showCommandPalette)) {
+        if (shouldShowCompactMenuEntry(compactLayout, compactModalVisible, panels.showCommandPalette)) {
             Box(
                 modifier =
                     Modifier
@@ -5914,24 +5972,24 @@ fun WorkspaceScreen(
                     ShellButton(
                         label = Strings.toolbar.menu(),
                         icon = ShellIcon.Menu,
-                        accent = multiSelectionMode,
+                        accent = sel.multiSelectionMode,
                         showLabel = false,
-                        onClick = { showCompactMenu = true },
+                        onClick = { panels.showCompactMenu = true },
                     )
                 }
             }
         }
 
         // Initial open failures have no session or draft; expose recovery without navigating a canvas menu.
-        if (connectionFailed && session == null) {
+        if (sync.connectionFailed && sync.session == null) {
             GlassSurface(
                 Modifier.align(Alignment.Center).windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(20.dp).widthIn(max = 440.dp).fillMaxWidth(),
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    BasicText(statusMessage, style = TextStyle(color = colors.contentText, fontSize = 14.sp))
+                    BasicText(sync.statusMessage, style = TextStyle(color = colors.contentText, fontSize = 14.sp))
                     ShellButton(Strings.toolbar.retryConnection(), icon = ShellIcon.Retry,
-                        onClick = { connectionAttempt += 1 }, modifier = Modifier.fillMaxWidth())
+                        onClick = { sync.connectionAttempt += 1 }, modifier = Modifier.fillMaxWidth())
                     onChooseStorageMode?.let { choose ->
                         ShellButton(Strings.workspaceStorage.change(), enabled = storageModeChangeAllowed(),
                             onClick = choose, modifier = Modifier.fillMaxWidth())
@@ -5940,7 +5998,7 @@ fun WorkspaceScreen(
             }
         }
 
-        if (compactLayout && showCompactMenu) {
+        if (compactLayout && panels.showCompactMenu) {
             GlassSurface(
                 modifier =
                     Modifier
@@ -5951,14 +6009,14 @@ fun WorkspaceScreen(
                 Column(
                     modifier =
                         Modifier
-                            .width((canvasSize.width / density * 0.7f).dp)
-                            .height((canvasSize.height / density * 0.7f).dp)
+                            .width((sel.canvasSize.width / density * 0.7f).dp)
+                            .height((sel.canvasSize.height / density * 0.7f).dp)
                             .verticalScroll(rememberScrollState())
                             .padding(8.dp),
                     verticalArrangement = Arrangement.spacedBy(ButtonGap),
                 ) {
                     // The menu panel is 70% of the screen, so its buttons must match that width, not the shared inspector width.
-                    val inspectorWidth = (canvasSize.width / density * 0.7f).dp
+                    val inspectorWidth = (sel.canvasSize.width / density * 0.7f).dp
                     BasicText(
                         text = Strings.toolbar.canvasMenu(),
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -5972,83 +6030,83 @@ fun WorkspaceScreen(
                     ShellButton(
                         Strings.aiProbe.title(),
                         icon = ShellIcon.Search,
-                        enabled = !canvasInteractionBlocked && submissionQueue.isEmpty && !syncInProgress,
+                        enabled = !canvasInteractionBlocked && sync.submissionQueue.isEmpty && !sync.syncInProgress,
                         onClick = {
-                            showCompactMenu = false
-                            showAiUnderstanding = true
+                            panels.showCompactMenu = false
+                            scoped.showAiUnderstanding = true
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     ShellButton(
-                        label = if (multiSelectionMode) Strings.common.multiSelectOn() else Strings.common.multiSelectMode(),
+                        label = if (sel.multiSelectionMode) Strings.common.multiSelectOn() else Strings.common.multiSelectMode(),
                         icon = ShellIcon.AreaSelect,
-                        accent = multiSelectionMode,
+                        accent = sel.multiSelectionMode,
                         enabled = !canvasInteractionBlocked,
                         onClick = {
-                            multiSelectionMode = !multiSelectionMode
-                            dragPreviews = emptyMap()
-                            transformPreviews = emptyMap()
-                            connectionDragPreview = null
-                            alignmentGuides = AlignmentGuides()
-                            if (multiSelectionMode) {
-                                areaSelectionMode = false
-                                marquee = null
-                                selectedRelationId = null
-                                statusMessage = Strings.common.multiSelectModeTapNodes()
+                            sel.multiSelectionMode = !sel.multiSelectionMode
+                            sel.dragPreviews = emptyMap()
+                            sel.transformPreviews = emptyMap()
+                            sel.connectionDragPreview = null
+                            sel.alignmentGuides = AlignmentGuides()
+                            if (sel.multiSelectionMode) {
+                                sel.areaSelectionMode = false
+                                sel.marquee = null
+                                sel.selectedRelationId = null
+                                sync.statusMessage = Strings.common.multiSelectModeTapNodes()
                             } else {
-                                selectedIds = emptySet()
-                                selectedRelationId = null
-                                dragPreviews = emptyMap()
-                                transformPreviews = emptyMap()
-                                alignmentGuides = AlignmentGuides()
-                                statusMessage = Strings.common.multiSelectModeOff()
+                                sel.selectedIds = emptySet()
+                                sel.selectedRelationId = null
+                                sel.dragPreviews = emptyMap()
+                                sel.transformPreviews = emptyMap()
+                                sel.alignmentGuides = AlignmentGuides()
+                                sync.statusMessage = Strings.common.multiSelectModeOff()
                             }
-                            showCompactMenu = false
+                            panels.showCompactMenu = false
                             canvasFocusRequester.requestFocus()
                         },
                         modifier = Modifier.width(inspectorWidth - 16.dp),
                     )
                     val rootSelectionIds = topLevelSelectionIds(history.workspace.objects.values)
-                    if (multiSelectionMode && rootSelectionIds.isNotEmpty()) {
+                    if (sel.multiSelectionMode && rootSelectionIds.isNotEmpty()) {
                         FlowRow(
                             modifier = Modifier.width(inspectorWidth - 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(ButtonGap),
                             verticalArrangement = Arrangement.spacedBy(ButtonGap),
                         ) {
-                            if (selectedIds.size >= 2) {
+                            if (sel.selectedIds.size >= 2) {
                                 ShellButton(
                                     label = Strings.palette.groupSelection(),
                                     icon = ShellIcon.Group,
                                     enabled = !inputBlocked,
                                     onClick = {
-                                        showCompactMenu = false
+                                        panels.showCompactMenu = false
                                         groupSelection()
                                         canvasFocusRequester.requestFocus()
                                     }, modifier = Modifier.weight(1f),
                                 )
                             }
-                            if (selectedIds != rootSelectionIds) {
+                            if (sel.selectedIds != rootSelectionIds) {
                                 ShellButton(
                                     label = Strings.common.selectAll(),
                                     icon = ShellIcon.AreaSelect,
                                     onClick = {
-                                        selectedIds = rootSelectionIds
-                                        selectedRelationId = null
-                                        editingId = null
-                                        statusMessage = Strings.common.selectedObjects(selectedIds.size)
-                                        showCompactMenu = false
+                                        sel.selectedIds = rootSelectionIds
+                                        sel.selectedRelationId = null
+                                        sel.editingId = null
+                                        sync.statusMessage = Strings.common.selectedObjects(sel.selectedIds.size)
+                                        panels.showCompactMenu = false
                                         canvasFocusRequester.requestFocus()
                                     }, modifier = Modifier.weight(1f),
                                 )
                             }
-                            if (selectedIds.isNotEmpty()) {
+                            if (sel.selectedIds.isNotEmpty()) {
                                 ShellButton(
                                     label = Strings.common.clearSelection(),
                                     onClick = {
-                                        selectedIds = emptySet()
-                                        selectedRelationId = null
-                                        editingId = null
-                                        showCompactMenu = false
+                                        sel.selectedIds = emptySet()
+                                        sel.selectedRelationId = null
+                                        sel.editingId = null
+                                        panels.showCompactMenu = false
                                         canvasFocusRequester.requestFocus()
                                     }, modifier = Modifier.weight(1f),
                                 )
@@ -6057,7 +6115,7 @@ fun WorkspaceScreen(
                     }
                     val menuSectionWidth = inspectorWidth - 16.dp
 
-                    fun isMenuSectionCollapsed(section: PanelSection): Boolean = section.token in collapsedPanelSections
+                    fun isMenuSectionCollapsed(section: PanelSection): Boolean = section.token in prefs.collapsedPanelSections
                     CollapsibleSectionHeader(
                         label = Strings.common.createAndNavigate(),
                         collapsed = isMenuSectionCollapsed(PanelSection.CreateAndNavigate),
@@ -6071,12 +6129,12 @@ fun WorkspaceScreen(
                             verticalArrangement = Arrangement.spacedBy(ButtonGap),
                         ) {
                             ShellButton(
-                                label = if (connectionFailed) Strings.toolbar.retryConnection() else Strings.content.newThought(),
-                                icon = if (connectionFailed) ShellIcon.Retry else ShellIcon.Add,
-                                enabled = connectionFailed || !inputBlocked,
+                                label = if (sync.connectionFailed) Strings.toolbar.retryConnection() else Strings.content.newThought(),
+                                icon = if (sync.connectionFailed) ShellIcon.Retry else ShellIcon.Add,
+                                enabled = sync.connectionFailed || !inputBlocked,
                                 onClick = {
-                                    showCompactMenu = false
-                                    if (connectionFailed) connectionAttempt += 1 else addTextNodeAtCenter()
+                                    panels.showCompactMenu = false
+                                    if (sync.connectionFailed) sync.connectionAttempt += 1 else addTextNodeAtCenter()
                                 }, modifier = Modifier.weight(1f),
                             )
                             ShellButton(
@@ -6084,63 +6142,63 @@ fun WorkspaceScreen(
                                 icon = ShellIcon.Paste,
                                 enabled = !inputBlocked,
                                 onClick = {
-                                    showCompactMenu = false
+                                    panels.showCompactMenu = false
                                     pasteFromClipboard()
                                     canvasFocusRequester.requestFocus()
                                 }, modifier = Modifier.weight(1f),
                             )
                             if (mediaImportRuntime.selectSource != null) {
                                 ShellButton(
-                                    label = if (mediaImportBusy) mediaImportLabel else Strings.media.importMedia(),
+                                    label = if (dialogs.mediaImportBusy) dialogs.mediaImportLabel else Strings.media.importMedia(),
                                     icon = ShellIcon.Library,
                                     enabled = !inputBlocked && workspaceChangeAllowed,
                                     onClick = ::startMediaImport, modifier = Modifier.weight(1f),
                                 )
-                                if (mediaImportBusy) {
+                                if (dialogs.mediaImportBusy) {
                                     ShellButton(
                                         label = Strings.media.cancelImport(),
                                         icon = ShellIcon.Close,
-                                        onClick = { mediaImportJob?.cancel() }, modifier = Modifier.weight(1f),
+                                        onClick = { dialogs.mediaImportJob?.cancel() }, modifier = Modifier.weight(1f),
                                     )
                                 }
                             }
                         }
                         if (canvasExportRuntime.chooseDestination != null) {
                             ShellButton(Strings.canvasExport.title(), enabled = commandPaletteEntries.firstOrNull { it.id == "export-canvas" }?.enabled == true,
-                                onClick = { showCompactMenu = false; showCanvasExport = true },
+                                onClick = { panels.showCompactMenu = false; scoped.showCanvasExport = true },
                                 modifier = Modifier.width(inspectorWidth - 16.dp))
                         }
                         listOf(
                             CompactMenuItem(Strings.toolbar.search(), ShellIcon.Search) {
-                                showCommandPalette = true
-                                commandPaletteQuery = ""
+                                panels.showCommandPalette = true
+                                panels.commandPaletteQuery = ""
                             },
-                            CompactMenuItem(Strings.toolbar.layers(), ShellIcon.Layers) { showLayersPanel = true },
-                            CompactMenuItem(Strings.toolbar.history(), ShellIcon.History) { showHistoryPanel = true },
+                            CompactMenuItem(Strings.toolbar.layers(), ShellIcon.Layers) { panels.showLayersPanel = true },
+                            CompactMenuItem(Strings.toolbar.history(), ShellIcon.History) { panels.showHistoryPanel = true },
                             CompactMenuItem(Strings.toolbar.spaces(), ShellIcon.Workspaces) {
-                                showWorkspaceSwitcher = true
-                                workspaceRenameDraft = session?.workspace?.title.orEmpty()
-                                workspaceDeleteArmed = false
+                                panels.showWorkspaceSwitcher = true
+                                directory.workspaceRenameDraft = sync.session?.workspace?.title.orEmpty()
+                                directory.workspaceDeleteArmed = false
                             },
                             CompactMenuItem(Strings.members.members(), ShellIcon.Members) {
-                                showMembersPanel = true
-                                memberRemoveArmed = null
+                                panels.showMembersPanel = true
+                                directory.memberRemoveArmed = null
                             },
-                            CompactMenuItem(Strings.library.objectLibrary(), ShellIcon.Library) { showComponentLibrary = true },
-                            CompactMenuItem(Strings.toolbar.quickSchemes(), ShellIcon.Schemes) { showSchemeLibrary = true },
+                            CompactMenuItem(Strings.library.objectLibrary(), ShellIcon.Library) { panels.showComponentLibrary = true },
+                            CompactMenuItem(Strings.toolbar.quickSchemes(), ShellIcon.Schemes) { panels.showSchemeLibrary = true },
                         ).forEach { (label, icon, action) ->
                             ShellButton(
                                 label = label,
                                 icon = icon,
-                                enabled = session != null && !connectionFailed,
+                                enabled = sync.session != null && !sync.connectionFailed,
                                 onClick = {
-                                    showCompactMenu = false
-                                    showLayersPanel = false
-                                    showHistoryPanel = false
-                                    showWorkspaceSwitcher = false
-                                    showMembersPanel = false
-                                    showComponentLibrary = false
-                                    showSchemeLibrary = false
+                                    panels.showCompactMenu = false
+                                    panels.showLayersPanel = false
+                                    panels.showHistoryPanel = false
+                                    panels.showWorkspaceSwitcher = false
+                                    panels.showMembersPanel = false
+                                    panels.showComponentLibrary = false
+                                    panels.showSchemeLibrary = false
                                     action()
                                 },
                                 modifier = Modifier.width(inspectorWidth - 16.dp),
@@ -6214,13 +6272,13 @@ fun WorkspaceScreen(
                             )
                         }
                         ShellButton(
-                            label = if (areaSelectionMode) Strings.toolbar.areaSelectOn() else Strings.toolbar.areaSelect(),
+                            label = if (sel.areaSelectionMode) Strings.toolbar.areaSelectOn() else Strings.toolbar.areaSelect(),
                             icon = ShellIcon.AreaSelect,
-                            accent = areaSelectionMode,
+                            accent = sel.areaSelectionMode,
                             onClick = {
-                                areaSelectionMode = !areaSelectionMode
-                                if (areaSelectionMode) multiSelectionMode = false
-                                if (!areaSelectionMode) marquee = null
+                                sel.areaSelectionMode = !sel.areaSelectionMode
+                                if (sel.areaSelectionMode) sel.multiSelectionMode = false
+                                if (!sel.areaSelectionMode) sel.marquee = null
                             },
                             modifier = Modifier.width(inspectorWidth - 16.dp),
                         )
@@ -6240,21 +6298,21 @@ fun WorkspaceScreen(
                             label = Strings.toolbar.changeCanvasBackground(),
                             icon = ShellIcon.CanvasStyle,
                             onClick = {
-                                showCompactMenu = false
+                                panels.showCompactMenu = false
                                 openCanvasBackgroundPicker()
                             },
                             modifier = Modifier.width(inspectorWidth - 16.dp),
                         )
                         ShellButton(Strings.canvasBackground.gridTitle(), icon = ShellIcon.Grid,
                             enabled = repository.supportsCanvasStyle && !inputBlocked,
-                            onClick = { showCompactMenu = false; openCanvasGridEditor() },
+                            onClick = { panels.showCompactMenu = false; openCanvasGridEditor() },
                             modifier = Modifier.width(inspectorWidth - 16.dp))
                     }
                     ShellButton(
                         label = Strings.common.close(),
                         icon = ShellIcon.Close,
                         onClick = {
-                            showCompactMenu = false
+                            panels.showCompactMenu = false
                             canvasFocusRequester.requestFocus()
                         },
                         modifier = Modifier.width(inspectorWidth - 16.dp),
@@ -6263,9 +6321,9 @@ fun WorkspaceScreen(
             }
         }
 
-        if (showLayersPanel) {
+        if (panels.showLayersPanel) {
             val layerEntries = buildLayerTree(history.workspace.objects.values)
-            val selectedLayerObject = selectedIds.singleOrNull()?.let(history.workspace::objectById)
+            val selectedLayerObject = sel.selectedIds.singleOrNull()?.let(history.workspace::objectById)
 
             fun canMoveSelectedLayer(move: LayerMove): Boolean =
                 when (selectedLayerObject) {
@@ -6358,11 +6416,11 @@ fun WorkspaceScreen(
                             label =
                                 "$prefix${if (entry.depth > 0) "↳ " else ""}$kind • ${entry.title}" +
                                     if (entry.locked) " • ${Strings.common.locked()}" else "",
-                            accent = entry.objectId in selectedIds,
+                            accent = entry.objectId in sel.selectedIds,
                             onClick = {
-                                selectedIds = setOf(entry.objectId)
-                                selectedRelationId = null
-                                editingId = null
+                                sel.selectedIds = setOf(entry.objectId)
+                                sel.selectedRelationId = null
+                                sel.editingId = null
                             },
                             modifier = Modifier.width(inspectorWidth - 16.dp),
                         )
@@ -6384,9 +6442,9 @@ fun WorkspaceScreen(
                                             canvasObject.transform.size.width / 2f,
                                             canvasObject.transform.size.height / 2f,
                                         )
-                                val screenCenter = Vec2(canvasSize.width / 2f, canvasSize.height / 2f)
+                                val screenCenter = Vec2(sel.canvasSize.width / 2f, sel.canvasSize.height / 2f)
                                 viewport = viewport.copy(pan = screenCenter - center * viewport.zoom)
-                                if (compactLayout) showLayersPanel = false
+                                if (compactLayout) panels.showLayersPanel = false
                             },
                             modifier = Modifier.width(inspectorWidth - 16.dp),
                         )
@@ -6414,7 +6472,7 @@ fun WorkspaceScreen(
                         label = Strings.common.close(),
                         icon = ShellIcon.Close,
                         onClick = {
-                            showLayersPanel = false
+                            panels.showLayersPanel = false
                             canvasFocusRequester.requestFocus()
                         },
                         modifier = Modifier.width(inspectorWidth - 16.dp),
@@ -6423,7 +6481,7 @@ fun WorkspaceScreen(
             }
         }
 
-        if (showHistoryPanel) {
+        if (panels.showHistoryPanel) {
             GlassSurface(
                 modifier =
                     if (compactLayout) {
@@ -6456,8 +6514,8 @@ fun WorkspaceScreen(
                     )
                     BasicText(
                         text =
-                            Strings.history.workspaceVersion(session?.workspaceVersion ?: 0) + " • " +
-                                Strings.history.pendingSaves(submissionQueue.size),
+                            Strings.history.workspaceVersion(sync.session?.workspaceVersion ?: 0) + " • " +
+                                Strings.history.pendingSaves(sync.submissionQueue.size),
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                         style = TextStyle(color = colors.contentMuted, fontSize = 11.sp),
                     )
@@ -6543,29 +6601,29 @@ fun WorkspaceScreen(
                             ),
                     )
                     ShellButton(
-                        label = if (activityLoading) Strings.history.loadingActivity() else Strings.history.refreshActivity(),
-                        icon = if (activityLoading) ShellIcon.History else ShellIcon.Retry,
-                        enabled = !activityLoading && session != null && !connectionFailed,
-                        onClick = { activityRefreshAttempt += 1 },
+                        label = if (directory.activityLoading) Strings.history.loadingActivity() else Strings.history.refreshActivity(),
+                        icon = if (directory.activityLoading) ShellIcon.History else ShellIcon.Retry,
+                        enabled = !directory.activityLoading && sync.session != null && !sync.connectionFailed,
+                        onClick = { directory.activityRefreshAttempt += 1 },
                         modifier = Modifier.width(inspectorWidth - 16.dp),
                     )
-                    activityError?.let { error ->
+                    directory.activityError?.let { error ->
                         BasicText(
                             text = Strings.history.couldNotLoadActivity(error),
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                             style = TextStyle(color = colors.danger, fontSize = 10.sp),
                         )
                     }
-                    if (!activityLoading && activityError == null && recentWorkspaceActivity.isEmpty()) {
+                    if (!directory.activityLoading && directory.activityError == null && directory.recentWorkspaceActivity.isEmpty()) {
                         BasicText(
                             text = Strings.history.noCommittedOperationYet(),
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                             style = TextStyle(color = colors.contentMuted, fontSize = 11.sp),
                         )
                     }
-                    recentWorkspaceActivity.asReversed().forEach { activity ->
+                    directory.recentWorkspaceActivity.asReversed().forEach { activity ->
                         val actor =
-                            if (activity.actorId == session?.userId) {
+                            if (activity.actorId == sync.session?.userId) {
                                 Strings.common.you()
                             } else {
                                 Strings.common.user(activity.actorId.take(8))
@@ -6592,7 +6650,7 @@ fun WorkspaceScreen(
                         label = Strings.common.close(),
                         icon = ShellIcon.Close,
                         onClick = {
-                            showHistoryPanel = false
+                            panels.showHistoryPanel = false
                             canvasFocusRequester.requestFocus()
                         },
                         modifier = Modifier.width(inspectorWidth - 16.dp),
@@ -6601,7 +6659,7 @@ fun WorkspaceScreen(
             }
         }
 
-        if (showWorkspaceSwitcher) {
+        if (panels.showWorkspaceSwitcher) {
             GlassSurface(
                 modifier =
                     if (compactLayout) {
@@ -6639,13 +6697,13 @@ fun WorkspaceScreen(
                             onClick = choose, modifier = Modifier.width(inspectorWidth - 16.dp))
                     }
                     if (repository.localSyncStore != null && syncServerRepository != null) {
-                        ShellButton(Strings.localSync.open(), enabled = storageModeChangeAllowed() && !draftPublicationBusy,
-                            onClick = { showLocalSync = true }, modifier = Modifier.width(inspectorWidth - 16.dp))
+                        ShellButton(Strings.localSync.open(), enabled = storageModeChangeAllowed() && !sync.draftPublicationBusy,
+                            onClick = { scoped.showLocalSync = true }, modifier = Modifier.width(inspectorWidth - 16.dp))
                     }
-                    workspaceSummaries
+                    directory.workspaceSummaries
                         .sortedWith(compareBy<WorkspaceSummary>({ it.title.lowercase() }, { it.id.value }))
                         .forEach { summary ->
-                            val current = summary.id == session?.workspace?.id
+                            val current = summary.id == sync.session?.workspace?.id
                             ShellButton(
                                 label =
                                     buildString {
@@ -6666,10 +6724,10 @@ fun WorkspaceScreen(
                         style = TextStyle(color = colors.contentMuted, fontSize = 11.sp),
                     )
                     BasicTextField(
-                        value = workspaceRenameDraft,
+                        value = directory.workspaceRenameDraft,
                         onValueChange = {
-                            workspaceRenameDraft = it.take(200)
-                            workspaceDeleteArmed = false
+                            directory.workspaceRenameDraft = it.take(200)
+                            directory.workspaceDeleteArmed = false
                         },
                         enabled = currentWorkspaceCanRename && workspaceChangeAllowed,
                         modifier =
@@ -6677,7 +6735,7 @@ fun WorkspaceScreen(
                                 .width(inspectorWidth - 16.dp)
                                 .background(colors.canvas.copy(alpha = 0.78f), RoundedCornerShape(10.dp))
                                 .border(1.dp, colors.contentBorder, RoundedCornerShape(10.dp))
-                                .onFocusChanged { workspaceFormEditing = it.isFocused }
+                                .onFocusChanged { sel.workspaceFormEditing = it.isFocused }
                                 .onPreviewKeyEvent { event ->
                                     if (event.type == KeyEventType.KeyDown && event.key == Key.Enter) {
                                         renameCurrentWorkspace()
@@ -6705,17 +6763,17 @@ fun WorkspaceScreen(
                         icon = if (currentWorkspaceCanRename) ShellIcon.Rename else ShellIcon.Workspaces,
                         enabled =
                             currentWorkspaceCanRename && workspaceChangeAllowed &&
-                                workspaceRenameDraft.trim().isNotEmpty() &&
-                                workspaceRenameDraft.trim() != session?.workspace?.title,
+                                directory.workspaceRenameDraft.trim().isNotEmpty() &&
+                                directory.workspaceRenameDraft.trim() != sync.session?.workspace?.title,
                         onClick = ::renameCurrentWorkspace,
                         modifier = Modifier.width(inspectorWidth - 16.dp),
                     )
                     if (currentWorkspaceCanDelete) {
                         ShellButton(
                             label =
-                                if (workspaceDeleteArmed) {
+                                if (directory.workspaceDeleteArmed) {
                                     Strings.workspaces.confirmDelete(
-                                        session
+                                        sync.session
                                             ?.workspace
                                             ?.title
                                             .orEmpty()
@@ -6725,7 +6783,7 @@ fun WorkspaceScreen(
                                     Strings.workspaces.deleteCurrentWorkspace()
                                 },
                             icon = ShellIcon.Delete,
-                            accent = workspaceDeleteArmed,
+                            accent = directory.workspaceDeleteArmed,
                             enabled = workspaceChangeAllowed,
                             onClick = ::deleteCurrentWorkspace,
                             modifier = Modifier.width(inspectorWidth - 16.dp),
@@ -6742,20 +6800,20 @@ fun WorkspaceScreen(
                         style = TextStyle(color = colors.contentMuted, fontSize = 11.sp),
                     )
                     BasicTextField(
-                        value = workspaceNameDraft,
-                        onValueChange = { workspaceNameDraft = it.take(200) },
+                        value = directory.workspaceNameDraft,
+                        onValueChange = { directory.workspaceNameDraft = it.take(200) },
                         modifier =
                             Modifier
                                 .width(inspectorWidth - 16.dp)
                                 .background(colors.canvas.copy(alpha = 0.78f), RoundedCornerShape(10.dp))
                                 .border(1.dp, colors.contentBorder, RoundedCornerShape(10.dp))
-                                .onFocusChanged { workspaceFormEditing = it.isFocused }
+                                .onFocusChanged { sel.workspaceFormEditing = it.isFocused }
                                 .onPreviewKeyEvent { event ->
                                     if (event.type == KeyEventType.KeyDown && event.key == Key.Enter) {
                                         createWorkspace()
                                         true
                                     } else if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
-                                        showWorkspaceSwitcher = false
+                                        panels.showWorkspaceSwitcher = false
                                         focusManager.clearFocus()
                                         canvasFocusRequester.requestFocus()
                                         true
@@ -6771,7 +6829,7 @@ fun WorkspaceScreen(
                         label = Strings.workspaces.createAndOpen(),
                         icon = ShellIcon.Add,
                         accent = true,
-                        enabled = workspaceChangeAllowed && workspaceNameDraft.trim().isNotEmpty(),
+                        enabled = workspaceChangeAllowed && directory.workspaceNameDraft.trim().isNotEmpty(),
                         onClick = ::createWorkspace,
                         modifier = Modifier.width(inspectorWidth - 16.dp),
                     )
@@ -6779,8 +6837,8 @@ fun WorkspaceScreen(
                         label = Strings.common.close(),
                         icon = ShellIcon.Close,
                         onClick = {
-                            showWorkspaceSwitcher = false
-                            workspaceDeleteArmed = false
+                            panels.showWorkspaceSwitcher = false
+                            directory.workspaceDeleteArmed = false
                             focusManager.clearFocus()
                             canvasFocusRequester.requestFocus()
                         },
@@ -6793,8 +6851,8 @@ fun WorkspaceScreen(
 
     // Members panel, media import, component and scheme libraries.
     val workspaceLibraryLayer: @Composable BoxScope.() -> Unit = {
-        if (showMembersPanel) {
-            val activeSession = session
+        if (panels.showMembersPanel) {
+            val activeSession = sync.session
             GlassSurface(
                 modifier =
                     if (compactLayout) {
@@ -6835,7 +6893,7 @@ fun WorkspaceScreen(
                         style = TextStyle(color = colors.contentMuted, fontSize = 11.sp),
                     )
                     BasicText(
-                        if (realtimeOwner != null) Strings.presence.socketCapability() else when (repository.collaborationTransport) {
+                        if (sync.realtimeOwner != null) Strings.presence.socketCapability() else when (repository.collaborationTransport) {
                             WorkspaceCollaborationTransport.RestPolling -> Strings.presence.restOnly()
                             WorkspaceCollaborationTransport.WebSocket -> Strings.presence.socketCapability()
                             WorkspaceCollaborationTransport.Unavailable -> Strings.presence.noLiveTransport()
@@ -6848,17 +6906,17 @@ fun WorkspaceScreen(
                         ShellButton(
                             label = Strings.submissionMigration.openPreview(),
                             icon = ShellIcon.History,
-                            enabled = activeSession != null && !connectionFailed && !workspaceSwitchInProgress &&
-                                !syncInProgress && !draftPublicationBusy && submissionQueue.isEmpty && editingId == null &&
-                                !inspectorTextEditing && !workspaceFormEditing && !mediaImportBusy,
-                            onClick = { showMigrationPreview = true },
+                            enabled = activeSession != null && !sync.connectionFailed && !directory.workspaceSwitchInProgress &&
+                                !sync.syncInProgress && !sync.draftPublicationBusy && sync.submissionQueue.isEmpty && sel.editingId == null &&
+                                !sel.inspectorTextEditing && !sel.workspaceFormEditing && !dialogs.mediaImportBusy,
+                            onClick = { scoped.showMigrationPreview = true },
                         )
                     }
                     if (realtimeBackend?.canOpenRealtime == true) {
-                        BasicText(realtimeStatusText(if (realtimeStarting) BackendRealtimeStatus.Preparing else realtimeStatus),
+                        BasicText(realtimeStatusText(if (sync.realtimeStarting) BackendRealtimeStatus.Preparing else sync.realtimeStatus),
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
                             style = TextStyle(color = colors.contentMuted, fontSize = 11.sp))
-                        BasicText(if (realtimeOwner != null && realtimeStatus == BackendRealtimeStatus.Live && realtimeBackend.canSubmitRealtime)
+                        BasicText(if (sync.realtimeOwner != null && sync.realtimeStatus == BackendRealtimeStatus.Live && realtimeBackend.canSubmitRealtime)
                             Strings.presence.realtimeSocketWrites() else Strings.presence.realtimeRestWrites(),
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
                             style = TextStyle(color = colors.contentMuted, fontSize = 11.sp))
@@ -6866,25 +6924,25 @@ fun WorkspaceScreen(
                             Strings.presence.writeMissingPrerequisites(realtimeWritePrerequisiteText(realtimeBackend.missingRealtimeWritePrerequisites)),
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
                             style = TextStyle(color = colors.contentMuted, fontSize = 11.sp))
-                        realtimeDiagnostic?.let { message -> BasicText(message,
+                        sync.realtimeDiagnostic?.let { message -> BasicText(message,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
                             style = TextStyle(color = colors.accent, fontSize = 11.sp)) }
-                        ShellButton(if (realtimeOwner != null || realtimeStarting) Strings.presence.disconnectRealtime() else Strings.presence.connectRealtime(),
-                            enabled = realtimeOwner != null || realtimeStarting || remoteCatchUpAllowed,
+                        ShellButton(if (sync.realtimeOwner != null || sync.realtimeStarting) Strings.presence.disconnectRealtime() else Strings.presence.connectRealtime(),
+                            enabled = sync.realtimeOwner != null || sync.realtimeStarting || remoteCatchUpAllowed,
                             onClick = {
-                                if (realtimeOwner != null || realtimeStarting) {
-                                    realtimeStartJob?.cancel(); realtimeStartJob = null; realtimeStarting = false
-                                    realtimeBackend.unregisterRealtimeOwner(realtimeOwner)
-                                    realtimeOwner?.close(); realtimeOwner = null; realtimeStatus = BackendRealtimeStatus.Disconnected
-                                    presenceState = WorkspacePresenceState(); sharePresence = false
+                                if (sync.realtimeOwner != null || sync.realtimeStarting) {
+                                    sync.realtimeStartJob?.cancel(); sync.realtimeStartJob = null; sync.realtimeStarting = false
+                                    realtimeBackend.unregisterRealtimeOwner(sync.realtimeOwner)
+                                    sync.realtimeOwner?.close(); sync.realtimeOwner = null; sync.realtimeStatus = BackendRealtimeStatus.Disconnected
+                                    sync.presenceState = WorkspacePresenceState(); presenceShare.sharePresence = false
                                 } else {
-                                    val opened = session
+                                    val opened = sync.session
                                     val subscription = presenceSubscriptionId
                                     val activityEpoch = presenceActivity.epoch
                                     if (opened != null && remoteCatchUpAllowed) {
-                                        realtimeStarting = true
-                                        realtimeDiagnostic = null
-                                        realtimeStartJob = uiScope.launch {
+                                        sync.realtimeStarting = true
+                                        sync.realtimeDiagnostic = null
+                                        sync.realtimeStartJob = uiScope.launch {
                                             fun valid() = latestRealtimeRepository === realtimeBackend && !latestRealtimeSwitching &&
                                                 mediaActivityAllowsPublication(presenceActivityFlow.value, activityEpoch) &&
                                                 !latestPresenceConnectionFailed && latestPresenceSubscriptionId == subscription &&
@@ -6895,17 +6953,17 @@ fun WorkspaceScreen(
                                                 created = realtimeBackend.createRealtimeOwner(opened, subscription, ::valid)
                                                 currentCoroutineContext().ensureActive(); check(valid())
                                                 realtimeBackend.registerRealtimeOwner(checkNotNull(created), opened)
-                                                realtimeOwner = created; sharePresence = false
+                                                sync.realtimeOwner = created; presenceShare.sharePresence = false
                                             } catch (cancelled: CancellationException) {
                                                 created?.close(); throw cancelled
                                             } catch (error: Exception) {
                                                 created?.close()
                                                 if (valid()) {
-                                                    realtimeStatus = BackendRealtimeStatus.Failed
-                                                    realtimeDiagnostic = realtimeFailureText(error); statusMessage = realtimeDiagnostic!!
+                                                    sync.realtimeStatus = BackendRealtimeStatus.Failed
+                                                    sync.realtimeDiagnostic = realtimeFailureText(error); sync.statusMessage = sync.realtimeDiagnostic!!
                                                 }
                                             } finally {
-                                                if (realtimeStartJob === currentCoroutineContext()[Job]) { realtimeStarting = false; realtimeStartJob = null }
+                                                if (sync.realtimeStartJob === currentCoroutineContext()[Job]) { sync.realtimeStarting = false; sync.realtimeStartJob = null }
                                             }
                                         }
                                     }
@@ -6922,22 +6980,22 @@ fun WorkspaceScreen(
                     }
                     ShellButton(
                         label =
-                            if (sharePresence && presencePublisherReady) {
+                            if (presenceShare.sharePresence && presenceShare.presencePublisherReady) {
                                 Strings.presence.stopSharing()
                             } else {
                                 Strings.presence.startSharing()
                             },
                         icon = ShellIcon.AreaSelect,
-                        accent = sharePresence && presencePublisherReady,
-                        enabled = presencePublisherReady && visiblePresence.connected && presenceActivity.available,
+                        accent = presenceShare.sharePresence && presenceShare.presencePublisherReady,
+                        enabled = presenceShare.presencePublisherReady && visiblePresence.connected && presenceActivity.available,
                         onClick = {
-                            presenceScreenCursor = null
-                            sharePresence = !sharePresence
+                            presenceShare.presenceScreenCursor = null
+                            presenceShare.sharePresence = !presenceShare.sharePresence
                         },
                         modifier = Modifier.width(inspectorWidth - 16.dp),
                     )
                     BasicText(
-                        if (presencePublisherReady) {
+                        if (presenceShare.presencePublisherReady) {
                             Strings.presence.sharingHint()
                         } else {
                             Strings.presence.sharingUnavailable()
@@ -6956,19 +7014,19 @@ fun WorkspaceScreen(
                             icon = ShellIcon.Copy,
                             onClick = {
                                 clipboardManager.setText(AnnotatedString(opened.userId))
-                                statusMessage = Strings.members.userIdCopied()
+                                sync.statusMessage = Strings.members.userIdCopied()
                             },
                             modifier = Modifier.width(inspectorWidth - 16.dp),
                         )
                     }
-                    if (membersLoading) {
+                    if (directory.membersLoading) {
                         BasicText(
                             text = Strings.members.loadingMembers(),
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                             style = TextStyle(color = colors.contentMuted, fontSize = 11.sp),
                         )
                     }
-                    membersError?.let { error ->
+                    directory.membersError?.let { error ->
                         BasicText(
                             text = Strings.members.couldNotLoadMembers(error.take(160)),
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
@@ -6977,12 +7035,12 @@ fun WorkspaceScreen(
                         ShellButton(
                             label = Strings.members.retryMembers(),
                             icon = ShellIcon.Retry,
-                            enabled = !membersLoading,
-                            onClick = { membersRefreshAttempt += 1 },
+                            enabled = !directory.membersLoading,
+                            onClick = { directory.membersRefreshAttempt += 1 },
                             modifier = Modifier.width(inspectorWidth - 16.dp),
                         )
                     }
-                    workspaceMembers.forEach { member ->
+                    directory.workspaceMembers.forEach { member ->
                         BasicText(
                             text = "${member.displayName} • ${workspaceRoleLabel(member.role.token)}",
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
@@ -7006,23 +7064,23 @@ fun WorkspaceScreen(
                             ) {
                                 ShellButton(
                                     label = Strings.members.editAccess(),
-                                    enabled = !memberMutationInProgress,
+                                    enabled = !directory.memberMutationInProgress,
                                     onClick = {
-                                        memberUserIdDraft = member.userId
-                                        memberRoleDraft = member.role
-                                        memberRemoveArmed = null
+                                        directory.memberUserIdDraft = member.userId
+                                        directory.memberRoleDraft = member.role
+                                        directory.memberRemoveArmed = null
                                     },
                                 )
                                 ShellButton(
                                     label =
-                                        if (memberRemoveArmed == member.userId) {
+                                        if (directory.memberRemoveArmed == member.userId) {
                                             Strings.members.confirmRemove()
                                         } else {
                                             Strings.members.removeAccess()
                                         },
                                     icon = ShellIcon.Delete,
-                                    accent = memberRemoveArmed == member.userId,
-                                    enabled = !memberMutationInProgress,
+                                    accent = directory.memberRemoveArmed == member.userId,
+                                    enabled = !directory.memberMutationInProgress,
                                     onClick = { removeWorkspaceMember(member) },
                                 )
                             }
@@ -7035,18 +7093,18 @@ fun WorkspaceScreen(
                             style = TextStyle(color = colors.contentMuted, fontSize = 11.sp),
                         )
                         BasicTextField(
-                            value = memberUserIdDraft,
+                            value = directory.memberUserIdDraft,
                             onValueChange = {
-                                memberUserIdDraft = it.take(36)
-                                memberRemoveArmed = null
+                                directory.memberUserIdDraft = it.take(36)
+                                directory.memberRemoveArmed = null
                             },
-                            enabled = !memberMutationInProgress,
+                            enabled = !directory.memberMutationInProgress,
                             modifier =
                                 Modifier
                                     .width(inspectorWidth - 16.dp)
                                     .background(colors.canvas.copy(alpha = 0.78f), RoundedCornerShape(10.dp))
                                     .border(1.dp, colors.contentBorder, RoundedCornerShape(10.dp))
-                                    .onFocusChanged { workspaceFormEditing = it.isFocused }
+                                    .onFocusChanged { sel.workspaceFormEditing = it.isFocused }
                                     .padding(horizontal = 10.dp, vertical = 8.dp),
                             textStyle = TextStyle(color = colors.contentText, fontSize = 11.sp),
                             cursorBrush = SolidColor(colors.selection),
@@ -7065,20 +7123,20 @@ fun WorkspaceScreen(
                             assignableWorkspaceMemberRoles.forEach { role ->
                                 ShellButton(
                                     label = workspaceRoleLabel(role.token),
-                                    accent = memberRoleDraft == role,
-                                    enabled = !memberMutationInProgress,
-                                    onClick = { memberRoleDraft = role },
+                                    accent = directory.memberRoleDraft == role,
+                                    enabled = !directory.memberMutationInProgress,
+                                    onClick = { directory.memberRoleDraft = role },
                                 )
                             }
                         }
                         ShellButton(
-                            label = if (memberMutationInProgress) Strings.members.updatingMember() else Strings.members.saveMemberAccess(),
+                            label = if (directory.memberMutationInProgress) Strings.members.updatingMember() else Strings.members.saveMemberAccess(),
                             icon = ShellIcon.Members,
                             accent = true,
                             enabled =
-                                !memberMutationInProgress &&
-                                    normalizedMemberUserId(memberUserIdDraft) != null &&
-                                    normalizedMemberUserId(memberUserIdDraft) != activeSession?.userId?.lowercase(),
+                                !directory.memberMutationInProgress &&
+                                    normalizedMemberUserId(directory.memberUserIdDraft) != null &&
+                                    normalizedMemberUserId(directory.memberUserIdDraft) != activeSession?.userId?.lowercase(),
                             onClick = ::saveWorkspaceMember,
                             modifier = Modifier.width(inspectorWidth - 16.dp),
                         )
@@ -7093,8 +7151,8 @@ fun WorkspaceScreen(
                         label = Strings.common.close(),
                         icon = ShellIcon.Close,
                         onClick = {
-                            showMembersPanel = false
-                            memberRemoveArmed = null
+                            panels.showMembersPanel = false
+                            directory.memberRemoveArmed = null
                             focusManager.clearFocus()
                             canvasFocusRequester.requestFocus()
                         },
@@ -7104,91 +7162,91 @@ fun WorkspaceScreen(
             }
         }
 
-        LaunchedEffect(pendingPreparedAsset, preparedMediaController, inputBlocked) {
-            val asset = pendingPreparedAsset
-            if (asset != null && preparedMediaController == null) {
-                pendingPreparedAsset = null
-                if (!inputBlocked && session?.workspace?.id == asset.workspaceId && session?.userId == asset.ownerId) {
+        LaunchedEffect(preparedMedia.pendingPreparedAsset, preparedMedia.preparedMediaController, inputBlocked) {
+            val asset = preparedMedia.pendingPreparedAsset
+            if (asset != null && preparedMedia.preparedMediaController == null) {
+                preparedMedia.pendingPreparedAsset = null
+                if (!inputBlocked && sync.session?.workspace?.id == asset.workspaceId && sync.session?.userId == asset.ownerId) {
                     insertStoredMedia(MediaAssetLibraryEntry(asset, asset.id))
-                } else statusMessage = Strings.media.importNotInserted()
+                } else sync.statusMessage = Strings.media.importNotInserted()
             }
         }
-        preparedMediaController?.let { controller ->
+        preparedMedia.preparedMediaController?.let { controller ->
             PreparedMediaImportDialog(controller, picker = checkNotNull(mediaImportRuntime.selectSource),
                 onReady = { asset ->
                     if (controller.isActive()) {
-                        workspaceAssets = workspaceAssets + (asset.id to asset)
-                        workspaceAssetsRefreshAttempt++
-                        pendingPreparedAsset = asset
-                    } else statusMessage = Strings.media.importNotInserted()
+                        directory.workspaceAssets = directory.workspaceAssets + (asset.id to asset)
+                        directory.workspaceAssetsRefreshAttempt++
+                        preparedMedia.pendingPreparedAsset = asset
+                    } else sync.statusMessage = Strings.media.importNotInserted()
                 },
-                onDismiss = { preparedMediaController = null })
+                onDismiss = { preparedMedia.preparedMediaController = null })
         }
 
-        if (showComponentLibrary) {
+        if (panels.showComponentLibrary) {
             ComponentLibrary(
                 entries = visibleLibraryEntries,
-                favorites = libraryFavorites,
-                recent = libraryRecent,
-                category = libraryCategory,
-                categoriesExpanded = libraryCategoriesExpanded,
+                favorites = prefs.libraryFavorites,
+                recent = prefs.libraryRecent,
+                category = prefs.libraryCategory,
+                categoriesExpanded = prefs.libraryCategoriesExpanded,
                 onCategoryChange = { selected ->
-                    libraryCategory = selected
+                    prefs.libraryCategory = selected
                     runCatching { libraryPreferences.setSelectedCategory(selected.token) }
-                        .onFailure { statusMessage = Strings.library.preferencesUnavailable() }
+                        .onFailure { sync.statusMessage = Strings.library.preferencesUnavailable() }
                 },
                 onCategoriesExpandedChange = { expanded ->
-                    libraryCategoriesExpanded = expanded
+                    prefs.libraryCategoriesExpanded = expanded
                     runCatching { libraryPreferences.setCategoriesExpanded(expanded) }
-                        .onFailure { statusMessage = Strings.library.preferencesUnavailable() }
+                        .onFailure { sync.statusMessage = Strings.library.preferencesUnavailable() }
                 },
                 onToggleFavorite = { entry ->
-                    runCatching { libraryFavorites = libraryPreferences.toggleFavorite(entry.id) }
-                        .onFailure { statusMessage = Strings.library.preferencesUnavailable() }
+                    runCatching { prefs.libraryFavorites = libraryPreferences.toggleFavorite(entry.id) }
+                        .onFailure { sync.statusMessage = Strings.library.preferencesUnavailable() }
                 },
-                onFocusWithinChange = { componentLibraryFocused = it },
+                onFocusWithinChange = { sel.componentLibraryFocused = it },
                 giphyContent = {
                     GiphyBrowserContent(
                         mediaImportRuntime,
                         reduceMotion,
-                        onTextEditingChange = { giphyTextEditing = it },
-                        onKeyChange = { externalGiphyKey = it },
-                        sessionKey = externalGiphyKey,
+                        onTextEditingChange = { sel.giphyTextEditing = it },
+                        onKeyChange = { dialogs.externalGiphyKey = it },
+                        sessionKey = dialogs.externalGiphyKey,
                         onInsertReference = if (!repository.supportsExternalMedia || inputBlocked || history.workspace.objects.values.any { it.zIndex == Long.MAX_VALUE }) null else ({ item, key ->
-                            externalGiphyKey = key
+                            dialogs.externalGiphyKey = key
                             val node = cg.creamgod.boarderless.domain.model.ExternalMediaNode(
                                 id = CanvasObjectId(randomUuid()), reference = item.durableReference(),
                                 altText = item.alt_text.ifBlank { item.title }.take(8192),
                                 zIndex = (history.workspace.objects.values.maxOfOrNull { it.zIndex } ?: 0) + 1,
-                                transform = CanvasTransform(viewport.screenToWorld(Vec2(canvasSize.width / 2f, canvasSize.height / 2f)),
+                                transform = CanvasTransform(viewport.screenToWorld(Vec2(sel.canvasSize.width / 2f, sel.canvasSize.height / 2f)),
                                     giphyInsertionSize(item, density)))
                             dispatchOperation(CreateObjectsOperation("giphy-${node.id.value}", listOf(node)), onSaved = {
-                                selectedIds = setOf(node.id); showComponentLibrary = false
+                                sel.selectedIds = setOf(node.id); panels.showComponentLibrary = false
                             })
                         }),
                     )
                 },
                 workspaceMediaContent = {
                     val recoveryIds =
-                        remember(session?.userId, session?.workspace?.id, mediaRecoveryRevision) {
-                            session?.let { runCatching { mediaRecoveryStore.list(it.userId, it.workspace.id.value) }.getOrNull() }
+                        remember(sync.session?.userId, sync.session?.workspace?.id, dialogs.mediaRecoveryRevision) {
+                            sync.session?.let { runCatching { mediaRecoveryStore.list(it.userId, it.workspace.id.value) }.getOrNull() }
                         }
                     MediaAssetLibraryContent(
-                        session,
-                        workspaceAssets.values,
+                        sync.session,
+                        directory.workspaceAssets.values,
                         history.workspace.objects.values,
                         mediaImportRuntime,
-                        workspaceAssetsLoading,
-                        workspaceAssetsUnavailable,
-                        !inputBlocked && workspaceChangeAllowed && !connectionFailed,
-                        onRefresh = { workspaceAssetsRefreshAttempt++ },
+                        directory.workspaceAssetsLoading,
+                        directory.workspaceAssetsUnavailable,
+                        !inputBlocked && workspaceChangeAllowed && !sync.connectionFailed,
+                        onRefresh = { directory.workspaceAssetsRefreshAttempt++ },
                         onInsert = ::insertStoredMedia,
                         recoveryAssetIds = recoveryIds.orEmpty(),
-                        recoveryUnavailable = session != null && recoveryIds == null,
-                        recoveryChecking = mediaImportBusy,
+                        recoveryUnavailable = sync.session != null && recoveryIds == null,
+                        recoveryChecking = dialogs.mediaImportBusy,
                         onCheckRecovery = ::checkRecoveredMedia,
                         onDismissRecovery = { assetId ->
-                            session?.let { active ->
+                            sync.session?.let { active ->
                                 uiScope.launch {
                                     try {
                                         mediaRecoveryWriteMutex.lock()
@@ -7199,12 +7257,12 @@ fun WorkspaceScreen(
                                         } finally {
                                             mediaRecoveryWriteMutex.unlock()
                                         }
-                                        mediaRecoveryRevision++
+                                        dialogs.mediaRecoveryRevision++
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled
                                     } catch (_: Exception) {
                                         if (latestSession?.userId == active.userId && latestSession?.workspace?.id == active.workspace.id) {
-                                            statusMessage = Strings.media.recoveryUnavailable()
+                                            sync.statusMessage = Strings.media.recoveryUnavailable()
                                         }
                                     }
                                 }
@@ -7228,30 +7286,30 @@ fun WorkspaceScreen(
                     val inserted =
                         insertLibraryComponent(
                             entry,
-                            Vec2(canvasSize.width / 2f, canvasSize.height / 2f),
+                            Vec2(sel.canvasSize.width / 2f, sel.canvasSize.height / 2f),
                         )
-                    if (inserted && compactLayout) showComponentLibrary = false
+                    if (inserted && compactLayout) panels.showComponentLibrary = false
                 },
                 onDragStart = { entry, position ->
-                    libraryDragPreview = LibraryDragPreview(entry.title, position)
+                    sel.libraryDragPreview = LibraryDragPreview(entry.title, position)
                 },
                 onDragMove = { entry, position ->
-                    libraryDragPreview = LibraryDragPreview(entry.title, position)
+                    sel.libraryDragPreview = LibraryDragPreview(entry.title, position)
                 },
                 onDragEnd = ::finishLibraryDrag,
                 onDragCancel = {
-                    libraryDragPreview = null
-                    statusMessage = Strings.status.componentDragCancelled()
+                    sel.libraryDragPreview = null
+                    sync.statusMessage = Strings.status.componentDragCancelled()
                 },
                 onDismiss = {
-                    showComponentLibrary = false
+                    panels.showComponentLibrary = false
                     canvasFocusRequester.requestFocus()
                 },
             )
         }
 
-        if (showSchemeLibrary) {
-            val selectedScheme = selectedSchemeId?.let { id -> schemes.firstOrNull { it.id == id } }
+        if (panels.showSchemeLibrary) {
+            val selectedScheme = schemeDrafts.selectedSchemeId?.let { id -> schemeLibrary.schemes.firstOrNull { it.id == id } }
             GlassSurface(
                 modifier =
                     if (compactLayout) {
@@ -7283,27 +7341,27 @@ fun WorkspaceScreen(
                             ),
                     )
                     if (quickSchemeStore.cloudSyncRuntime != null && repository.cloudQuickSchemeServer != null)
-                        ShellButton(Strings.cloudSchemes.title(), enabled = !inputBlocked && session != null,
-                            onClick = { showCloudSchemes = true })
+                        ShellButton(Strings.cloudSchemes.title(), enabled = !inputBlocked && sync.session != null,
+                            onClick = { scoped.showCloudSchemes = true })
                     if (legacySchemeReader != null && quickSchemeStore.supportsIdentifiedSave)
                         ShellButton(Strings.schemes.legacyTitle(),
-                            enabled = !inputBlocked && !schemesBusy && session != null,
-                            onClick = { showLegacySchemeImport = true })
+                            enabled = !inputBlocked && !schemeLibrary.schemesBusy && sync.session != null,
+                            onClick = { scoped.showLegacySchemeImport = true })
                     if (schemeBundleRuntime.chooseSource != null) ShellButton(Strings.bundle.importTitle(),
-                        enabled = !inputBlocked && submissionQueue.isEmpty && !syncInProgress && session?.canEditContent == true,
-                        onClick = { showSchemeBundleImport = true })
+                        enabled = !inputBlocked && sync.submissionQueue.isEmpty && !sync.syncInProgress && sync.session?.canEditContent == true,
+                        onClick = { scoped.showSchemeBundleImport = true })
                     if (quickSchemeStore.supportsIdentifiedSave) {
-                        ShellButton(Strings.schemes.recoverImports(), enabled = !schemesBusy && !schemeTransferBusy && incomingScheme == null && session != null,
+                        ShellButton(Strings.schemes.recoverImports(), enabled = !schemeLibrary.schemesBusy && !scoped.schemeTransferBusy && scoped.incomingScheme == null && sync.session != null,
                             onClick = { runSchemeAction {
-                                recoverableSchemeImports = quickSchemeStore.pendingIdentifiedSaves()
+                                schemeLibrary.recoverableSchemeImports = quickSchemeStore.pendingIdentifiedSaves()
                             } })
-                        recoverableSchemeImports.forEach { intent ->
+                        schemeLibrary.recoverableSchemeImports.forEach { intent ->
                             ShellButton(Strings.schemes.reviewPendingImport(intent.scheme.name),
-                                enabled = !schemesBusy && !schemeTransferBusy && incomingScheme == null && session != null,
+                                enabled = !schemeLibrary.schemesBusy && !scoped.schemeTransferBusy && scoped.incomingScheme == null && sync.session != null,
                                 onClick = {
-                                    incomingScheme = intent.scheme
-                                    incomingSchemeRequestId = intent.requestId
-                                    incomingSchemeConfirmed = false
+                                    scoped.incomingScheme = intent.scheme
+                                    schemeDrafts.incomingSchemeRequestId = intent.requestId
+                                    scoped.incomingSchemeConfirmed = false
                                 })
                         }
                     }
@@ -7311,31 +7369,31 @@ fun WorkspaceScreen(
                         label = Strings.schemes.importFile(),
                         icon = ShellIcon.Schemes,
                         enabled =
-                            draftImportRuntime.selectJson != null && !schemeTransferBusy && incomingScheme == null && session != null &&
-                                !connectionFailed,
+                            draftImportRuntime.selectJson != null && !scoped.schemeTransferBusy && scoped.incomingScheme == null && sync.session != null &&
+                                !sync.connectionFailed,
                         onClick = ::importSchemeFile,
                     )
-                    if (schemesBusy) BasicText(Strings.schemes.loading(), style = TextStyle(color = colors.contentMuted, fontSize = 12.sp))
-                    if (schemesUnavailable) {
+                    if (schemeLibrary.schemesBusy) BasicText(Strings.schemes.loading(), style = TextStyle(color = colors.contentMuted, fontSize = 12.sp))
+                    if (schemeLibrary.schemesUnavailable) {
                         BasicText(Strings.schemes.libraryUnavailable(), style = TextStyle(color = colors.contentMuted, fontSize = 12.sp))
                         ShellButton(label = Strings.schemes.retry(), icon = ShellIcon.Retry, onClick = {
                             runSchemeAction {
                             refreshSchemes()
                                 .onSuccess {
-                                    schemes = it
-                                    schemesUnavailable = false
-                                }.onFailure { statusMessage = Strings.schemes.libraryUnavailable() }
+                                    schemeLibrary.schemes = it
+                                    schemeLibrary.schemesUnavailable = false
+                                }.onFailure { sync.statusMessage = Strings.schemes.libraryUnavailable() }
                             }
                         })
                     }
-                    if (schemes.isEmpty() && !schemesUnavailable && !schemesBusy) {
+                    if (schemeLibrary.schemes.isEmpty() && !schemeLibrary.schemesUnavailable && !schemeLibrary.schemesBusy) {
                         BasicText(
                             text = Strings.schemes.selectObjectsAndChooseSave(),
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             style = TextStyle(color = colors.contentMuted, fontSize = 12.sp),
                         )
                     }
-                    schemes.asReversed().forEach { scheme ->
+                    schemeLibrary.schemes.asReversed().forEach { scheme ->
                         val preview = decodeQuickSchemePayload(scheme)
                         val summary =
                             preview?.let {
@@ -7346,10 +7404,10 @@ fun WorkspaceScreen(
                             }
                         ShellButton(
                             label = scheme.name,
-                            accent = scheme.id == selectedSchemeId,
+                            accent = scheme.id == schemeDrafts.selectedSchemeId,
                             onClick = {
-                                selectedSchemeId = scheme.id
-                                schemeNameDraft = scheme.name
+                                schemeDrafts.selectedSchemeId = scheme.id
+                                schemeDrafts.schemeNameDraft = scheme.name
                             },
                         )
                         BasicText(
@@ -7367,7 +7425,7 @@ fun WorkspaceScreen(
                         val payload = decodeQuickSchemePayload(scheme)
                         val mediaAvailable =
                             payload != null &&
-                                quickSchemeMediaAvailable(scheme, payload, session?.workspace?.id, workspaceAssets)
+                                quickSchemeMediaAvailable(scheme, payload, sync.session?.workspace?.id, directory.workspaceAssets)
                         payload?.let { payload ->
                             QuickSchemePreview(
                                 payload = payload,
@@ -7378,14 +7436,14 @@ fun WorkspaceScreen(
                             )
                         }
                         BasicTextField(
-                            value = schemeNameDraft,
-                            onValueChange = { schemeNameDraft = it.take(80) },
+                            value = schemeDrafts.schemeNameDraft,
+                            onValueChange = { schemeDrafts.schemeNameDraft = it.take(80) },
                             modifier =
                                 Modifier
                                     .width(256.dp)
                                     .background(colors.canvas.copy(alpha = 0.78f), RoundedCornerShape(10.dp))
                                     .border(1.dp, colors.contentBorder, RoundedCornerShape(10.dp))
-                                    .onFocusChanged { inspectorTextEditing = it.isFocused }
+                                    .onFocusChanged { sel.inspectorTextEditing = it.isFocused }
                                     .onPreviewKeyEvent { event ->
                                         if (event.type == KeyEventType.KeyDown && event.key == Key.Enter) {
                                             renameSelectedScheme()
@@ -7406,7 +7464,7 @@ fun WorkspaceScreen(
                                 (repository.supportsSequenceDiagrams || payload.sequenceDiagrams.isEmpty()),
                             onClick = {
                                 insertScheme(scheme)
-                                if (compactLayout) showSchemeLibrary = false
+                                if (compactLayout) panels.showSchemeLibrary = false
                             },
                         )
                         if (payload != null && payload.sequenceDiagrams.isNotEmpty() && !repository.supportsSequenceDiagrams) {
@@ -7418,12 +7476,12 @@ fun WorkspaceScreen(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                                 style = TextStyle(color = colors.contentMuted, fontSize = 11.sp),
                             )
-                            if (scheme.sourceWorkspaceId == null || scheme.sourceWorkspaceId == session?.workspace?.id?.value) {
+                            if (scheme.sourceWorkspaceId == null || scheme.sourceWorkspaceId == sync.session?.workspace?.id?.value) {
                                 ShellButton(
                                     label = Strings.media.refreshAssets(),
                                     icon = ShellIcon.Retry,
-                                    enabled = session != null && !workspaceAssetsLoading,
-                                    onClick = { workspaceAssetsRefreshAttempt++ },
+                                    enabled = sync.session != null && !directory.workspaceAssetsLoading,
+                                    onClick = { directory.workspaceAssetsRefreshAttempt++ },
                                 )
                             }
                         }
@@ -7431,25 +7489,25 @@ fun WorkspaceScreen(
                             label = Strings.schemes.exportFile(),
                             icon = ShellIcon.Schemes,
                             enabled =
-                                draftBackupRuntime.chooseDestination != null && payload != null && !schemeTransferBusy &&
-                                    incomingScheme == null &&
-                                    session != null &&
-                                    !connectionFailed,
+                                draftBackupRuntime.chooseDestination != null && payload != null && !scoped.schemeTransferBusy &&
+                                    scoped.incomingScheme == null &&
+                                    sync.session != null &&
+                                    !sync.connectionFailed,
                             onClick = ::exportSelectedScheme,
                         )
                         if (schemeBundleRuntime.chooseDestination != null) ShellButton(Strings.bundle.exportTitle(),
-                            enabled = !canvasInteractionBlocked && !mediaImportBusy && payload != null && submissionQueue.isEmpty && !syncInProgress,
-                            onClick = { exportSchemeBundle = scheme })
+                            enabled = !canvasInteractionBlocked && !dialogs.mediaImportBusy && payload != null && sync.submissionQueue.isEmpty && !sync.syncInProgress,
+                            onClick = { scoped.exportSchemeBundle = scheme })
                         ShellButton(
                             label = Strings.schemes.rename(),
                             icon = ShellIcon.Rename,
-                            enabled = !schemesBusy && schemeNameDraft.trim().isNotEmpty() && schemeNameDraft.trim() != scheme.name,
+                            enabled = !schemeLibrary.schemesBusy && schemeDrafts.schemeNameDraft.trim().isNotEmpty() && schemeDrafts.schemeNameDraft.trim() != scheme.name,
                             onClick = ::renameSelectedScheme,
                         )
                         ShellButton(
                             label = Strings.schemes.deleteScheme(),
                             icon = ShellIcon.Delete,
-                            enabled = !schemesBusy,
+                            enabled = !schemeLibrary.schemesBusy,
                             onClick = ::deleteSelectedScheme,
                         )
                     }
@@ -7458,7 +7516,7 @@ fun WorkspaceScreen(
                             label = Strings.common.close(),
                             icon = ShellIcon.Close,
                             onClick = {
-                                showSchemeLibrary = false
+                                panels.showSchemeLibrary = false
                                 canvasFocusRequester.requestFocus()
                             },
                         )
@@ -7472,14 +7530,14 @@ fun WorkspaceScreen(
     val workspaceInspectorLayer: @Composable BoxScope.() -> Unit = {
         (
             if (
-                brushMode || (!compactLayout && (
-                    showSchemeLibrary || showComponentLibrary || showWorkspaceSwitcher || showMembersPanel ||
-                        showLayersPanel || showHistoryPanel || showCompactMenu
+                scoped.brushMode || (!compactLayout && (
+                    panels.showSchemeLibrary || panels.showComponentLibrary || panels.showWorkspaceSwitcher || panels.showMembersPanel ||
+                        panels.showLayersPanel || panels.showHistoryPanel || panels.showCompactMenu
                 ))
             ) {
                 null
             } else {
-                selectedRelationId
+                sel.selectedRelationId
             }
         )?.let(history.workspace::relationById)
             ?.let { relation ->
@@ -7504,7 +7562,7 @@ fun WorkspaceScreen(
                             Modifier
                                 .width(if (compactLayout) compactBottomSheetWidth else inspectorWidth)
                                 .then(
-                                    if (compactLayout && !compactInspectorExpanded) {
+                                    if (compactLayout && !panels.compactInspectorExpanded) {
                                         Modifier.height(64.dp).clip(RoundedCornerShape(18.dp))
                                     } else {
                                         Modifier
@@ -7520,13 +7578,13 @@ fun WorkspaceScreen(
                         if (compactLayout) {
                             CompactBottomSheetHeader(
                                 title = relationTitle,
-                                expanded = compactInspectorExpanded,
+                                expanded = panels.compactInspectorExpanded,
                                 width = compactBottomSheetWidth - 16.dp,
                                 density = density,
-                                onExpandedChange = { compactInspectorExpanded = it },
+                                onExpandedChange = { panels.compactInspectorExpanded = it },
                                 onClose = {
-                                    selectedIds = emptySet(); selectedRelationId = null
-                                    compactInspectorExpanded = false; inspectorTextEditing = false
+                                    sel.selectedIds = emptySet(); sel.selectedRelationId = null
+                                    panels.compactInspectorExpanded = false; sel.inspectorTextEditing = false
                                     focusManager.clearFocus()
                                 },
                             )
@@ -7549,7 +7607,7 @@ fun WorkspaceScreen(
                                 inspectorWidth - 16.dp
                             }
 
-                        fun isRelationSectionCollapsed(section: InspectorSection): Boolean = section.token in collapsedInspectorSections
+                        fun isRelationSectionCollapsed(section: InspectorSection): Boolean = section.token in prefs.collapsedInspectorSections
                         CollapsibleSectionHeader(
                             label = Strings.common.connectionProperties(),
                             collapsed = isRelationSectionCollapsed(InspectorSection.Content),
@@ -7601,7 +7659,7 @@ fun WorkspaceScreen(
                                         .width(inspectorWidth - 16.dp)
                                         .background(colors.canvas.copy(alpha = 0.78f), RoundedCornerShape(10.dp))
                                         .border(1.dp, colors.contentBorder, RoundedCornerShape(10.dp))
-                                        .onFocusChanged { inspectorTextEditing = it.isFocused }
+                                        .onFocusChanged { sel.inspectorTextEditing = it.isFocused }
                                         .onPreviewKeyEvent { event ->
                                             if (event.type == KeyEventType.KeyDown && event.key == Key.Enter) {
                                                 val nextLabel = labelDraft.trim().ifBlank { null }
@@ -7643,18 +7701,18 @@ fun WorkspaceScreen(
                                     history.workspace.objects,
                                     !inputBlocked && geometryUnlocked,
                                     onApply = { applyRelationGeometry(relation, it) },
-                                    onEditingChange = { inspectorTextEditing = it },
+                                    onEditingChange = { sel.inspectorTextEditing = it },
                                 )
                             }
                             ShellButton(
                                 Strings.relationInsert.title(),
                                 enabled =
-                                    !inputBlocked && pendingNewNode == null && editingId == null,
+                                    !inputBlocked && sel.pendingNewNode == null && sel.editingId == null,
                                 onClick = {
-                                    relationInsertionOwner = session
-                                    relationInsertion =
+                                    scoped.relationInsertionOwner = sync.session
+                                    scoped.relationInsertion =
                                         runCatching { RelationInsertionDraft(history.workspace, relation.id) }.getOrNull()
-                                    if (relationInsertion == null) statusMessage = Strings.relationInsert.failed()
+                                    if (scoped.relationInsertion == null) sync.statusMessage = Strings.relationInsert.failed()
                                 }, modifier = Modifier.fillMaxWidth(),
                             )
                             ShellButton(
@@ -7668,7 +7726,7 @@ fun WorkspaceScreen(
                             ShellButton(
                                 label = Strings.common.collapseProperties(),
                                 onClick = {
-                                    compactInspectorExpanded = false
+                                    panels.compactInspectorExpanded = false
                                     canvasFocusRequester.requestFocus()
                                 },
                             )
@@ -7680,15 +7738,15 @@ fun WorkspaceScreen(
         if (
             (
                 compactLayout || (
-                    !showSchemeLibrary && !showComponentLibrary && !showWorkspaceSwitcher && !showMembersPanel &&
-                        !showLayersPanel && !showHistoryPanel && !showCompactMenu
+                    !panels.showSchemeLibrary && !panels.showComponentLibrary && !panels.showWorkspaceSwitcher && !panels.showMembersPanel &&
+                        !panels.showLayersPanel && !panels.showHistoryPanel && !panels.showCompactMenu
                 )
-            ) && !brushMode && selectedIds.isNotEmpty() &&
-            selectedRelationId == null && editingId == null
+            ) && !scoped.brushMode && sel.selectedIds.isNotEmpty() &&
+            sel.selectedRelationId == null && sel.editingId == null
         ) {
-            val selectedNodes = selectedIds.mapNotNull { history.workspace.objectById(it) as? TextNode }
-            val selectedGroups = selectedIds.mapNotNull { history.workspace.objectById(it) as? GroupFrame }
-            val selectedMedia = selectedIds.mapNotNull { history.workspace.objectById(it)?.takeIf { node -> node.isMediaObject } }
+            val selectedNodes = sel.selectedIds.mapNotNull { history.workspace.objectById(it) as? TextNode }
+            val selectedGroups = sel.selectedIds.mapNotNull { history.workspace.objectById(it) as? GroupFrame }
+            val selectedMedia = sel.selectedIds.mapNotNull { history.workspace.objectById(it)?.takeIf { node -> node.isMediaObject } }
             val allLocked = selectedNodes.isNotEmpty() && selectedNodes.all { it.locked }
             val anyLocked = selectedNodes.any { it.locked }
             val allGroupsLocked = selectedGroups.isNotEmpty() && selectedGroups.all { it.locked }
@@ -7779,7 +7837,7 @@ fun WorkspaceScreen(
                         minimumSize = CanvasSize(120f * density, 72f * density),
                     )
                 if (after == null) {
-                    statusMessage = Strings.inspector.enterValidPositionSizeAnd()
+                    sync.statusMessage = Strings.inspector.enterValidPositionSizeAnd()
                     return
                 }
                 if (after != node.transform) {
@@ -7811,7 +7869,7 @@ fun WorkspaceScreen(
                         Modifier
                             .width(if (compactLayout) compactBottomSheetWidth else inspectorWidth)
                             .then(
-                                if (compactLayout && !compactInspectorExpanded) {
+                                if (compactLayout && !panels.compactInspectorExpanded) {
                                     Modifier.height(64.dp).clip(RoundedCornerShape(18.dp))
                                 } else {
                                     Modifier
@@ -7826,19 +7884,19 @@ fun WorkspaceScreen(
                         when {
                             selectedGroups.size == 1 -> selectedGroups.single().title
                             selectedMedia.size == 1 -> selectedMedia.single().mediaAltText.ifBlank { Strings.objects.media() }
-                            selectedIds.size == 1 -> Strings.objects.node()
-                            else -> Strings.objects.nodeCount(selectedIds.size)
+                            sel.selectedIds.size == 1 -> Strings.objects.node()
+                            else -> Strings.objects.nodeCount(sel.selectedIds.size)
                         }
                     if (compactLayout) {
                         CompactBottomSheetHeader(
                             title = inspectorTitle,
-                            expanded = compactInspectorExpanded,
+                            expanded = panels.compactInspectorExpanded,
                             width = compactBottomSheetWidth - 16.dp,
                             density = density,
-                            onExpandedChange = { compactInspectorExpanded = it },
+                            onExpandedChange = { panels.compactInspectorExpanded = it },
                             onClose = {
-                                selectedIds = emptySet(); selectedRelationId = null
-                                compactInspectorExpanded = false; inspectorTextEditing = false
+                                sel.selectedIds = emptySet(); sel.selectedRelationId = null
+                                panels.compactInspectorExpanded = false; sel.inspectorTextEditing = false
                                 focusManager.clearFocus()
                             },
                         )
@@ -7861,7 +7919,7 @@ fun WorkspaceScreen(
                             inspectorWidth - 16.dp
                         }
 
-                    fun isSectionCollapsed(section: InspectorSection): Boolean = section.token in collapsedInspectorSections
+                    fun isSectionCollapsed(section: InspectorSection): Boolean = section.token in prefs.collapsedInspectorSections
                     if (selectedGroups.isNotEmpty()) {
                         CollapsibleSectionHeader(
                             label = Strings.common.groupProperties(),
@@ -7878,8 +7936,8 @@ fun WorkspaceScreen(
                             singleGroup?.let {
                                 if (it.id in history.workspace.sequenceDiagrams) ShellButton(
                                     Strings.sequence.editTitle(), enabled = repository.supportsSequenceDiagrams && !inputBlocked &&
-                                        !mediaImportBusy && !syncInProgress && submissionQueue.isEmpty,
-                                    onClick = { sequenceEditTarget = it.id; showSequenceCreation = true }, modifier = Modifier.fillMaxWidth(),
+                                        !dialogs.mediaImportBusy && !sync.syncInProgress && sync.submissionQueue.isEmpty,
+                                    onClick = { scoped.sequenceEditTarget = it.id; scoped.showSequenceCreation = true }, modifier = Modifier.fillMaxWidth(),
                                 )
                                 BasicTextField(
                                     value = groupTitleDraft,
@@ -7889,7 +7947,7 @@ fun WorkspaceScreen(
                                             .width(inspectorWidth - 24.dp)
                                             .background(colors.canvas.copy(alpha = 0.78f), RoundedCornerShape(10.dp))
                                             .border(1.dp, colors.contentBorder, RoundedCornerShape(10.dp))
-                                            .onFocusChanged { inspectorTextEditing = it.isFocused }
+                                            .onFocusChanged { sel.inspectorTextEditing = it.isFocused }
                                             .onPreviewKeyEvent { event ->
                                                 if (event.type == KeyEventType.KeyDown && event.key == Key.Enter) {
                                                     submitGroupTitle()
@@ -7991,8 +8049,8 @@ fun WorkspaceScreen(
                                 if (media is cg.creamgod.boarderless.domain.model.ExternalMediaNode) {
                                     ShellButton(
                                         label = Strings.giphy.refreshPreview(),
-                                        enabled = !inputBlocked && giphyRetryAction != null,
-                                        onClick = { giphyRetryAction?.invoke(media.reference) }, modifier = Modifier.fillMaxWidth(),
+                                        enabled = !inputBlocked && dialogs.giphyRetryAction != null,
+                                        onClick = { dialogs.giphyRetryAction?.invoke(media.reference) }, modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
                                 BasicTextField(
@@ -8003,7 +8061,7 @@ fun WorkspaceScreen(
                                             .width(inspectorWidth - 24.dp)
                                             .background(colors.canvas.copy(alpha = 0.78f), RoundedCornerShape(10.dp))
                                             .border(1.dp, colors.contentBorder, RoundedCornerShape(10.dp))
-                                            .onFocusChanged { inspectorTextEditing = it.isFocused }
+                                            .onFocusChanged { sel.inspectorTextEditing = it.isFocused }
                                             .padding(horizontal = 10.dp, vertical = 8.dp),
                                     textStyle = TextStyle(color = colors.contentText, fontSize = 12.sp),
                                     cursorBrush = SolidColor(colors.selection),
@@ -8096,7 +8154,7 @@ fun WorkspaceScreen(
                                         value = transformX,
                                         onValueChange = { transformX = it },
                                         enabled = !inputBlocked && !node.locked,
-                                        onEditingChange = { inspectorTextEditing = it },
+                                        onEditingChange = { sel.inspectorTextEditing = it },
                                         onSubmit = ::submitPreciseTransform,
                                         modifier = Modifier.weight(1f),
                                     )
@@ -8105,7 +8163,7 @@ fun WorkspaceScreen(
                                         value = transformY,
                                         onValueChange = { transformY = it },
                                         enabled = !inputBlocked && !node.locked,
-                                        onEditingChange = { inspectorTextEditing = it },
+                                        onEditingChange = { sel.inspectorTextEditing = it },
                                         onSubmit = ::submitPreciseTransform,
                                         modifier = Modifier.weight(1f),
                                     )
@@ -8119,7 +8177,7 @@ fun WorkspaceScreen(
                                         value = transformWidth,
                                         onValueChange = { transformWidth = it },
                                         enabled = !inputBlocked && !node.locked,
-                                        onEditingChange = { inspectorTextEditing = it },
+                                        onEditingChange = { sel.inspectorTextEditing = it },
                                         onSubmit = ::submitPreciseTransform,
                                         modifier = Modifier.weight(1f),
                                     )
@@ -8128,7 +8186,7 @@ fun WorkspaceScreen(
                                         value = transformHeight,
                                         onValueChange = { transformHeight = it },
                                         enabled = !inputBlocked && !node.locked,
-                                        onEditingChange = { inspectorTextEditing = it },
+                                        onEditingChange = { sel.inspectorTextEditing = it },
                                         onSubmit = ::submitPreciseTransform,
                                         modifier = Modifier.weight(1f),
                                     )
@@ -8138,7 +8196,7 @@ fun WorkspaceScreen(
                                     value = transformRotation,
                                     onValueChange = { transformRotation = it },
                                     enabled = !inputBlocked && !node.locked,
-                                    onEditingChange = { inspectorTextEditing = it },
+                                    onEditingChange = { sel.inspectorTextEditing = it },
                                     onSubmit = ::submitPreciseTransform,
                                     modifier = Modifier.width(inspectorWidth - 16.dp),
                                 )
@@ -8364,14 +8422,14 @@ fun WorkspaceScreen(
                                         ?: Strings.colorPicker.customColor(),
                                 color = sharedCustomColor?.let { Color(it.r, it.g, it.b) },
                                 enabled = !inputBlocked && !anyLocked,
-                                selected = colorPickerTargets != null || sharedCustomColor != null,
+                                selected = dialogs.colorPickerTargets != null || sharedCustomColor != null,
                                 onClick = {
-                                    colorPickerInitialToken = selectedNodes.map { it.colorToken }.distinct().singleOrNull()
+                                    dialogs.colorPickerInitialToken = selectedNodes.map { it.colorToken }.distinct().singleOrNull()
                                         ?: selectedNodes.first().colorToken
-                                    colorPreviewToken = null
-                                    showCanvasBackgroundPicker = false
-                                    canvasBackgroundPreview = null
-                                    colorPickerTargets = selectedNodes.mapTo(mutableSetOf()) { it.id }
+                                    dialogs.colorPreviewToken = null
+                                    panels.showCanvasBackgroundPicker = false
+                                    dialogs.canvasBackgroundPreview = null
+                                    dialogs.colorPickerTargets = selectedNodes.mapTo(mutableSetOf()) { it.id }
                                 },
                             )
                             if (selectedNodes.size == 2) {
@@ -8393,7 +8451,7 @@ fun WorkspaceScreen(
                             }
                         }
                     }
-                    if (selectedMedia.isNotEmpty() && selectedNodes.size + selectedMedia.size == 2 && selectedIds.size == 2) {
+                    if (selectedMedia.isNotEmpty() && selectedNodes.size + selectedMedia.size == 2 && sel.selectedIds.size == 2) {
                         ShellButton(
                             label = Strings.inspector.relate(),
                             enabled = !inputBlocked,
@@ -8441,7 +8499,7 @@ fun WorkspaceScreen(
                         }
                         WorkspaceReuseActions(
                             history.workspace,
-                            selectedIds,
+                            sel.selectedIds,
                             !inputBlocked,
                             repository.supportsRelationGeometry,
                             repository.supportsVectorPaths,
@@ -8449,7 +8507,7 @@ fun WorkspaceScreen(
                             onCut = ::cutSelection,
                             onDuplicate = ::duplicateSelection,
                             onLoop = ::createSelectedSelfLoop,
-                            onPen = { showPenDraft = true },
+                            onPen = { scoped.showPenDraft = true },
                             onScheme = ::saveQuickScheme,
                             onDelete = ::deleteSelection,
                         )
@@ -8458,7 +8516,7 @@ fun WorkspaceScreen(
                         ShellButton(
                             label = Strings.common.collapseProperties(),
                             onClick = {
-                                compactInspectorExpanded = false
+                                panels.compactInspectorExpanded = false
                                 canvasFocusRequester.requestFocus()
                             },
                         )
@@ -8468,41 +8526,41 @@ fun WorkspaceScreen(
         }
 
         if (
-            !compactLayout && !showLayersPanel && !showHistoryPanel && !showMembersPanel &&
+            !compactLayout && !panels.showLayersPanel && !panels.showHistoryPanel && !panels.showMembersPanel &&
             history.workspace.objects.isNotEmpty() &&
-            canvasSize != IntSize.Zero
+            sel.canvasSize != IntSize.Zero
         ) {
             CanvasMiniMap(
                 objects = history.workspace.objects.values,
                 viewport = viewport,
-                canvasSize = canvasSize,
+                canvasSize = sel.canvasSize,
                 modifier =
                     Modifier
                         .align(Alignment.BottomEnd)
                         .padding(end = 18.dp, bottom = 18.dp),
                 onNavigate = { worldPoint ->
-                    val screenCenter = Vec2(canvasSize.width / 2f, canvasSize.height / 2f)
+                    val screenCenter = Vec2(sel.canvasSize.width / 2f, sel.canvasSize.height / 2f)
                     viewport = viewport.copy(pan = screenCenter - worldPoint * viewport.zoom)
                 },
             )
         }
 
-        if (shouldShowStatusOverlay(compactModalVisible || compactInspectorAvailable || showOriginalSubmissionReview || showPreferences, showCommandPalette)) {
+        if (shouldShowStatusOverlay(compactModalVisible || compactInspectorAvailable || scoped.showOriginalSubmissionReview || panels.showPreferences, panels.showCommandPalette)) {
             CanvasStatusSurface(
                 modifier =
                     Modifier
                         .align(Alignment.BottomCenter)
                         .then(if (compactLayout) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
                         .padding(horizontal = if (compactLayout) 16.dp else 0.dp)
-                        .padding(bottom = if (brushMode) (brushUi.toolbarHeightPx / density).dp + 36.dp else 18.dp),
+                        .padding(bottom = if (scoped.brushMode) (brushUi.toolbarHeightPx / density).dp + 36.dp else 18.dp),
             ) {
                 BasicText(
-                    text = if (repository.isLocalOnly) Strings.localStorage.mode() + " · " + statusMessage else statusMessage,
+                    text = if (repository.isLocalOnly) Strings.localStorage.mode() + " · " + sync.statusMessage else sync.statusMessage,
                     modifier =
                         Modifier
                             .then(
                                 if (compactLayout) {
-                                    Modifier.widthIn(max = compactStatusMaxWidthDp(canvasSize.width, density).dp)
+                                    Modifier.widthIn(max = compactStatusMaxWidthDp(sel.canvasSize.width, density).dp)
                                 } else {
                                     Modifier
                                 },
@@ -8515,25 +8573,25 @@ fun WorkspaceScreen(
                     maxLines = if (compactLayout) 1 else Int.MAX_VALUE,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (pendingRecovery != null || pendingDraftRecovery != null) ShellButton(
-                    Strings.draftReview.originalTransactions(), enabled = !pendingRecoveryBusy && !connectionFailed,
-                    onClick = { showOriginalSubmissionReview = true })
-                if (stoppedRecovery.isNotEmpty()) {
+                if (sync.pendingRecovery != null || sync.pendingDraftRecovery != null) ShellButton(
+                    Strings.draftReview.originalTransactions(), enabled = !sync.pendingRecoveryBusy && !sync.connectionFailed,
+                    onClick = { scoped.showOriginalSubmissionReview = true })
+                if (scoped.stoppedRecovery.isNotEmpty()) {
                     ShellButton(
                         label = Strings.status.stoppedArchiveOpen(),
-                        enabled = !pendingRecoveryBusy && !connectionFailed && submissionQueue.isEmpty,
-                        onClick = { showStoppedRecovery = true },
+                        enabled = !sync.pendingRecoveryBusy && !sync.connectionFailed && sync.submissionQueue.isEmpty,
+                        onClick = { scoped.showStoppedRecovery = true },
                     )
                 }
-                if (stoppedRecoveryUnavailable) {
+                if (scoped.stoppedRecoveryUnavailable) {
                     BasicText(
                         Strings.status.stoppedArchiveUnavailable(),
                         modifier = Modifier.widthIn(max = 320.dp).padding(horizontal = 14.dp, vertical = 4.dp),
                         style = TextStyle(color = colors.contentMuted, fontSize = 11.sp),
                     )
                 }
-                if (pendingRecovery == null && pendingDraftRecovery != null) {
-                    if (pendingRecoveryDismissArmed) {
+                if (sync.pendingRecovery == null && sync.pendingDraftRecovery != null) {
+                    if (sync.pendingRecoveryDismissArmed) {
                         BasicText(
                             Strings.status.pendingDraftDismissWarning(),
                             modifier = Modifier.widthIn(max = 320.dp).padding(horizontal = 14.dp, vertical = 4.dp),
@@ -8547,43 +8605,43 @@ fun WorkspaceScreen(
                     ) {
                         ShellButton(
                             label = Strings.draftReview.review(),
-                            enabled = !pendingRecoveryBusy && !connectionFailed,
+                            enabled = !sync.pendingRecoveryBusy && !sync.connectionFailed,
                             onClick = { reviewPendingDraft() },
                         )
                         ShellButton(
                             label = Strings.status.pendingDraftRestore(),
                             icon = ShellIcon.Retry,
                             enabled =
-                                !pendingRecoveryBusy && pendingDraftRecovery?.requiresReview == false &&
-                                    session?.canEditContent == true,
+                                !sync.pendingRecoveryBusy && sync.pendingDraftRecovery?.requiresReview == false &&
+                                    sync.session?.canEditContent == true,
                             onClick = { recoverPendingDraft(false) },
                         )
                         ShellButton(
                             label =
-                                if (pendingRecoveryDismissArmed) {
+                                if (sync.pendingRecoveryDismissArmed) {
                                     Strings.status.pendingDraftConfirmDismiss()
                                 } else {
                                     Strings.status.pendingDraftDismiss()
                                 },
-                            enabled = !pendingRecoveryBusy,
+                            enabled = !sync.pendingRecoveryBusy,
                             onClick = {
-                                if (pendingRecoveryDismissArmed) {
+                                if (sync.pendingRecoveryDismissArmed) {
                                     recoverPendingDraft(true)
                                 } else {
-                                    pendingRecoveryDismissArmed =
+                                    sync.pendingRecoveryDismissArmed =
                                         true
                                 }
                             },
                         )
-                        if (pendingRecoveryDismissArmed) {
+                        if (sync.pendingRecoveryDismissArmed) {
                             ShellButton(
                                 label = Strings.common.cancel(),
-                                enabled = !pendingRecoveryBusy,
-                                onClick = { pendingRecoveryDismissArmed = false },
+                                enabled = !sync.pendingRecoveryBusy,
+                                onClick = { sync.pendingRecoveryDismissArmed = false },
                             )
                         }
                     }
-                    if (pendingDraftRecovery?.requiresReview == true) {
+                    if (sync.pendingDraftRecovery?.requiresReview == true) {
                         BasicText(
                             Strings.status.pendingDraftReviewRequired(),
                             modifier = Modifier.widthIn(max = 320.dp).padding(horizontal = 14.dp, vertical = 4.dp),
@@ -8591,29 +8649,29 @@ fun WorkspaceScreen(
                         )
                     }
                 }
-                if (pendingRecovery != null) {
-                    if (pendingFenceTransaction == pendingRecovery?.transactionId) {
+                if (sync.pendingRecovery != null) {
+                    if (scoped.pendingFenceTransaction == sync.pendingRecovery?.transactionId) {
                         BasicText(
                             Strings.status.pendingFenceWarning(),
                             modifier = Modifier.widthIn(max = 320.dp).padding(horizontal = 14.dp, vertical = 4.dp),
                             style = TextStyle(color = colors.contentMuted, fontSize = 11.sp),
                         )
                     }
-                    pendingReceiptMessage?.let {
+                    sync.pendingReceiptMessage?.let {
                         BasicText(
                             it,
                             modifier = Modifier.widthIn(max = 320.dp).padding(horizontal = 14.dp, vertical = 4.dp),
                             style = TextStyle(color = colors.contentMuted, fontSize = 11.sp),
                         )
                     }
-                    if (pendingDraftRecovery != null) {
+                    if (sync.pendingDraftRecovery != null) {
                         ShellButton(
                             label = Strings.draftReview.review(),
-                            enabled = !pendingRecoveryBusy && !connectionFailed,
+                            enabled = !sync.pendingRecoveryBusy && !sync.connectionFailed,
                             onClick = { reviewPendingDraft() },
                         )
                     }
-                    if (pendingRecoveryDismissArmed) {
+                    if (sync.pendingRecoveryDismissArmed) {
                         BasicText(
                             Strings.status.pendingRecoveryDismissWarning(),
                             modifier = Modifier.widthIn(max = 320.dp).padding(horizontal = 14.dp, vertical = 4.dp),
@@ -8629,76 +8687,76 @@ fun WorkspaceScreen(
                             label = Strings.status.pendingRecoveryRetry(),
                             icon = ShellIcon.Retry,
                             enabled =
-                                !pendingRecoveryBusy && pendingRecovery?.resendBlocked != true &&
-                                    pendingFenceUncertain != pendingRecovery?.transactionId &&
-                                    pendingReceiptStatus != PendingReceiptStatus.Fenced &&
-                                    pendingReceiptStatus != PendingReceiptStatus.Committed &&
-                                    session?.canEditContent == true &&
-                                    submissionQueue.isEmpty,
+                                !sync.pendingRecoveryBusy && sync.pendingRecovery?.resendBlocked != true &&
+                                    scoped.pendingFenceUncertain != sync.pendingRecovery?.transactionId &&
+                                    sync.pendingReceiptStatus != PendingReceiptStatus.Fenced &&
+                                    sync.pendingReceiptStatus != PendingReceiptStatus.Committed &&
+                                    sync.session?.canEditContent == true &&
+                                    sync.submissionQueue.isEmpty,
                             onClick = { recoverPendingChange(false) },
                         )
                         ShellButton(
                             label = Strings.status.pendingReceiptCheck(),
-                            enabled = !pendingRecoveryBusy && !connectionFailed && submissionQueue.isEmpty,
+                            enabled = !sync.pendingRecoveryBusy && !sync.connectionFailed && sync.submissionQueue.isEmpty,
                             onClick = { inspectPendingReceipt() },
                         )
-                        if (pendingReceiptStatus == PendingReceiptStatus.Unknown) {
+                        if (sync.pendingReceiptStatus == PendingReceiptStatus.Unknown) {
                             ShellButton(
                                 label =
-                                    if (pendingFenceTransaction == pendingRecovery?.transactionId) {
+                                    if (scoped.pendingFenceTransaction == sync.pendingRecovery?.transactionId) {
                                         Strings.status.pendingFenceConfirm()
                                     } else {
                                         Strings.status.pendingFenceStart()
                                     },
                                 enabled =
-                                    !pendingRecoveryBusy && !connectionFailed && session?.canEditContent == true &&
-                                        submissionQueue.isEmpty,
+                                    !sync.pendingRecoveryBusy && !sync.connectionFailed && sync.session?.canEditContent == true &&
+                                        sync.submissionQueue.isEmpty,
                                 onClick = {
-                                    if (pendingFenceTransaction == pendingRecovery?.transactionId) {
+                                    if (scoped.pendingFenceTransaction == sync.pendingRecovery?.transactionId) {
                                         inspectPendingReceipt(fence = true)
                                     } else {
-                                        pendingFenceTransaction = pendingRecovery?.transactionId
-                                        pendingRecoveryDismissArmed = false
+                                        scoped.pendingFenceTransaction = sync.pendingRecovery?.transactionId
+                                        sync.pendingRecoveryDismissArmed = false
                                     }
                                 },
                             )
-                            if (pendingFenceTransaction != null) {
+                            if (scoped.pendingFenceTransaction != null) {
                                 ShellButton(
                                     label = Strings.common.cancel(),
-                                    enabled = !pendingRecoveryBusy,
-                                    onClick = { pendingFenceTransaction = null },
+                                    enabled = !sync.pendingRecoveryBusy,
+                                    onClick = { scoped.pendingFenceTransaction = null },
                                 )
                             }
                         }
-                        if (pendingReceiptStatus == PendingReceiptStatus.Committed) {
+                        if (sync.pendingReceiptStatus == PendingReceiptStatus.Committed) {
                             ShellButton(
                                 label = Strings.status.pendingReceiptConfirm(),
-                                enabled = !pendingRecoveryBusy && !connectionFailed && submissionQueue.isEmpty,
+                                enabled = !sync.pendingRecoveryBusy && !sync.connectionFailed && sync.submissionQueue.isEmpty,
                                 onClick = { recoverPendingChange(false, confirmReceipt = true) },
                             )
                         }
                         ShellButton(
                             label =
-                                if (pendingRecoveryDismissArmed) {
+                                if (sync.pendingRecoveryDismissArmed) {
                                     Strings.status.pendingRecoveryConfirmDismiss()
                                 } else {
                                     Strings.status.pendingRecoveryDismiss()
                                 },
-                            enabled = !pendingRecoveryBusy && submissionQueue.isEmpty,
+                            enabled = !sync.pendingRecoveryBusy && sync.submissionQueue.isEmpty,
                             onClick = {
-                                if (pendingRecoveryDismissArmed) {
+                                if (sync.pendingRecoveryDismissArmed) {
                                     recoverPendingChange(true)
                                 } else {
-                                    pendingRecoveryDismissArmed =
+                                    sync.pendingRecoveryDismissArmed =
                                         true
                                 }
                             },
                         )
-                        if (pendingRecoveryDismissArmed) {
+                        if (sync.pendingRecoveryDismissArmed) {
                             ShellButton(
                                 label = Strings.common.cancel(),
-                                enabled = !pendingRecoveryBusy,
-                                onClick = { pendingRecoveryDismissArmed = false },
+                                enabled = !sync.pendingRecoveryBusy,
+                                onClick = { sync.pendingRecoveryDismissArmed = false },
                             )
                         }
                     }
@@ -8706,7 +8764,7 @@ fun WorkspaceScreen(
             }
         }
 
-        libraryDragPreview?.let { preview ->
+        sel.libraryDragPreview?.let { preview ->
             GlassSurface(
                 modifier =
                     Modifier.offset {
@@ -8732,25 +8790,25 @@ fun WorkspaceScreen(
 
     // Color, scheme, grid, background and relation dialogs.
     val workspaceEditorDialogLayer: @Composable BoxScope.() -> Unit = {
-        colorPickerTargets?.let { targets ->
+        dialogs.colorPickerTargets?.let { targets ->
             val targetsEditable =
-                targets == selectedIds && !inputBlocked &&
+                targets == sel.selectedIds && !inputBlocked &&
                     targets.all { (history.workspace.objectById(it) as? TextNode)?.locked == false }
             if (!targetsEditable) {
                 LaunchedEffect(targets) {
-                    colorPickerTargets = null
-                    colorPreviewToken = null
+                    dialogs.colorPickerTargets = null
+                    dialogs.colorPreviewToken = null
                 }
             } else {
                 val closePicker = {
-                    colorPickerTargets = null
-                    colorPreviewToken = null
-                    inspectorTextEditing = false
+                    dialogs.colorPickerTargets = null
+                    dialogs.colorPreviewToken = null
+                    sel.inspectorTextEditing = false
                 }
                 ColorPickerWindow(
-                    initialToken = colorPickerInitialToken,
+                    initialToken = dialogs.colorPickerInitialToken,
                     initialColor =
-                        nodeFillColor(colorPickerInitialToken, colors)
+                        nodeFillColor(dialogs.colorPickerInitialToken, colors)
                             .let { RgbColor(it.red, it.green, it.blue) },
                     presets =
                         NodeColorPresetTokens.map { token ->
@@ -8762,12 +8820,12 @@ fun WorkspaceScreen(
                             .mapNotNull { customNodeColor(it.colorToken) }
                             .distinctBy { it.toHex() }
                             .take(12),
-                    model = colorPickerModel,
+                    model = prefs.colorPickerModel,
                     onModelChange = { model ->
-                        colorPickerModel = model
+                        prefs.colorPickerModel = model
                         uiPreferences.colorPickerModel = model
                     },
-                    onPreview = { token -> colorPreviewToken = token },
+                    onPreview = { token -> dialogs.colorPreviewToken = token },
                     onApply = { token ->
                         updateSelectedNodes("color") { node, _ ->
                             TextNodeAttributes(node.zIndex, node.locked, token, node.shape, node.vectorPath?.withPrimaryPaint(token), node.textPlacement)
@@ -8775,7 +8833,7 @@ fun WorkspaceScreen(
                         closePicker()
                     },
                     onCancel = closePicker,
-                    onEditingChange = { inspectorTextEditing = it },
+                    onEditingChange = { sel.inspectorTextEditing = it },
                     modifier =
                         if (compactLayout) {
                             Modifier
@@ -8793,85 +8851,85 @@ fun WorkspaceScreen(
             }
         }
 
-        if (showMigrationPreview && session != null && repository is BackendWorkspaceRepository) {
-            val owner = checkNotNull(session)
+        if (scoped.showMigrationPreview && sync.session != null && repository is BackendWorkspaceRepository) {
+            val owner = checkNotNull(sync.session)
             LegacyMigrationPreviewDialog(repository, owner,
-                canContinue = { session?.userId == owner.userId && session?.clientId == owner.clientId &&
-                    session?.workspace?.id == owner.workspace.id && !connectionFailed && !workspaceSwitchInProgress && !syncInProgress },
-                onDismiss = { showMigrationPreview = false })
+                canContinue = { sync.session?.userId == owner.userId && sync.session?.clientId == owner.clientId &&
+                    sync.session?.workspace?.id == owner.workspace.id && !sync.connectionFailed && !directory.workspaceSwitchInProgress && !sync.syncInProgress },
+                onDismiss = { scoped.showMigrationPreview = false })
         }
-        if (showLegacySchemeImport && session != null && legacySchemeReader != null) {
-            val owner = checkNotNull(session)
+        if (scoped.showLegacySchemeImport && sync.session != null && legacySchemeReader != null) {
+            val owner = checkNotNull(sync.session)
             val ownerScope = draftReviewScopeId
             LegacyQuickSchemeImportDialog(legacySchemeReader, quickSchemeStore,
-                canContinue = { session?.userId == owner.userId && session?.clientId == owner.clientId &&
-                    session?.workspace?.id == owner.workspace.id && !connectionFailed && !workspaceSwitchInProgress && !syncInProgress },
+                canContinue = { sync.session?.userId == owner.userId && sync.session?.clientId == owner.clientId &&
+                    sync.session?.workspace?.id == owner.workspace.id && !sync.connectionFailed && !directory.workspaceSwitchInProgress && !sync.syncInProgress },
                 onSaved = { saved ->
                     uiScope.launch {
                         val loaded = refreshSchemes()
                         if (ownerScope != latestDraftReviewScopeId) return@launch
                         loaded.onSuccess {
-                            schemes = it
-                            schemesUnavailable = false
-                            selectedSchemeId = saved.id
-                            schemeNameDraft = saved.name
-                        }.onFailure { schemesUnavailable = true }
+                            schemeLibrary.schemes = it
+                            schemeLibrary.schemesUnavailable = false
+                            schemeDrafts.selectedSchemeId = saved.id
+                            schemeDrafts.schemeNameDraft = saved.name
+                        }.onFailure { schemeLibrary.schemesUnavailable = true }
                     }
                 },
-                onDismiss = { showLegacySchemeImport = false })
+                onDismiss = { scoped.showLegacySchemeImport = false })
         }
-        if (showCloudSchemes && session != null) {
-            val owner = checkNotNull(session)
+        if (scoped.showCloudSchemes && sync.session != null) {
+            val owner = checkNotNull(sync.session)
             val cloudLibraryScope = draftReviewScopeId
             CloudSchemeDialog(repository, quickSchemeStore, owner,
-                schemes.firstOrNull { it.id == selectedSchemeId },
-                canContinue = { session?.userId == owner.userId && session?.clientId == owner.clientId &&
-                    session?.workspace?.id == owner.workspace.id && !connectionFailed && !workspaceSwitchInProgress && !syncInProgress },
+                schemeLibrary.schemes.firstOrNull { it.id == schemeDrafts.selectedSchemeId },
+                canContinue = { sync.session?.userId == owner.userId && sync.session?.clientId == owner.clientId &&
+                    sync.session?.workspace?.id == owner.workspace.id && !sync.connectionFailed && !directory.workspaceSwitchInProgress && !sync.syncInProgress },
                 onDismiss = {
-                    showCloudSchemes = false
+                    scoped.showCloudSchemes = false
                     runSchemeAction {
                         val loaded = quickSchemeStore.list()
-                        if (cloudLibraryScope == latestDraftReviewScopeId) schemes = loaded
+                        if (cloudLibraryScope == latestDraftReviewScopeId) schemeLibrary.schemes = loaded
                     }
                 }, onLocalSaved = { saved ->
                     uiScope.launch {
                         val loaded = refreshSchemes()
                         if (cloudLibraryScope != latestDraftReviewScopeId) return@launch
                         loaded.onSuccess {
-                            schemes = it; schemesUnavailable = false
-                            selectedSchemeId = saved.id; schemeNameDraft = saved.name
-                        }.onFailure { schemesUnavailable = true }
+                            schemeLibrary.schemes = it; schemeLibrary.schemesUnavailable = false
+                            schemeDrafts.selectedSchemeId = saved.id; schemeDrafts.schemeNameDraft = saved.name
+                        }.onFailure { schemeLibrary.schemesUnavailable = true }
                     }
                 })
         }
-        if ((showSchemeBundleImport || exportSchemeBundle != null) && session != null) {
-            SchemeBundleDialog(schemeBundleRuntime, repository, quickSchemeStore, checkNotNull(session), history.workspace,
-                exportSchemeBundle,
-                readLive = { PenCanvasLive(session, history.workspace,
-                    !connectionFailed && !workspaceSwitchInProgress && !syncInProgress && !mediaImportBusy &&
-                        submissionQueue.isEmpty && pendingRecovery == null && pendingDraftRecovery == null) },
+        if ((scoped.showSchemeBundleImport || scoped.exportSchemeBundle != null) && sync.session != null) {
+            SchemeBundleDialog(schemeBundleRuntime, repository, quickSchemeStore, checkNotNull(sync.session), history.workspace,
+                scoped.exportSchemeBundle,
+                readLive = { PenCanvasLive(sync.session, history.workspace,
+                    !sync.connectionFailed && !directory.workspaceSwitchInProgress && !sync.syncInProgress && !dialogs.mediaImportBusy &&
+                        sync.submissionQueue.isEmpty && sync.pendingRecovery == null && sync.pendingDraftRecovery == null) },
                 onSaved = { saved ->
                     val ownerScope = draftReviewScopeId
                     uiScope.launch {
                         val loaded = refreshSchemes()
                         if (ownerScope != latestDraftReviewScopeId) return@launch
                         loaded.onSuccess {
-                            schemes = it
-                            schemesUnavailable = false
-                            selectedSchemeId = saved.id
-                            schemeNameDraft = saved.name
-                            workspaceAssetsRefreshAttempt++
-                            statusMessage = Strings.status.saved(saved.name)
+                            schemeLibrary.schemes = it
+                            schemeLibrary.schemesUnavailable = false
+                            schemeDrafts.selectedSchemeId = saved.id
+                            schemeDrafts.schemeNameDraft = saved.name
+                            directory.workspaceAssetsRefreshAttempt++
+                            sync.statusMessage = Strings.status.saved(saved.name)
                         }.onFailure {
-                            schemesUnavailable = true
-                            statusMessage = Strings.schemes.libraryUnavailable()
+                            schemeLibrary.schemesUnavailable = true
+                            sync.statusMessage = Strings.schemes.libraryUnavailable()
                         }
                     }
                 },
-                onDismiss = { showSchemeBundleImport = false; exportSchemeBundle = null })
+                onDismiss = { scoped.showSchemeBundleImport = false; scoped.exportSchemeBundle = null })
         }
-        incomingScheme?.let { reviewed ->
-            DisposableEffect(reviewed) { onDispose { schemeImportJob?.cancel() } }
+        scoped.incomingScheme?.let { reviewed ->
+            DisposableEffect(reviewed) { onDispose { schemeDrafts.schemeImportJob?.cancel() } }
             val payload = remember(reviewed) { checkNotNull(decodeQuickSchemePayload(reviewed)) }
             GlassSurface(modifier = Modifier.align(Alignment.Center).windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp)) {
                 Column(
@@ -8893,40 +8951,40 @@ fun WorkspaceScreen(
                         )
                     }
                     ShellButton(
-                        label = if (incomingSchemeConfirmed) Strings.schemes.confirmed() else Strings.schemes.confirmImport(),
-                        accent = incomingSchemeConfirmed,
-                        onClick = { incomingSchemeConfirmed = !incomingSchemeConfirmed },
+                        label = if (scoped.incomingSchemeConfirmed) Strings.schemes.confirmed() else Strings.schemes.confirmImport(),
+                        accent = scoped.incomingSchemeConfirmed,
+                        onClick = { scoped.incomingSchemeConfirmed = !scoped.incomingSchemeConfirmed },
                     )
-                    if (schemesBusy) BasicText(Strings.schemes.loading(), style = TextStyle(color = colors.contentMuted, fontSize = 12.sp))
+                    if (schemeLibrary.schemesBusy) BasicText(Strings.schemes.loading(), style = TextStyle(color = colors.contentMuted, fontSize = 12.sp))
                     ShellButton(
                         label = Strings.schemes.saveImported(),
                         enabled =
-                            incomingSchemeConfirmed && !schemesBusy && !schemeTransferBusy && session != null && !connectionFailed &&
-                                !workspaceSwitchInProgress,
+                            scoped.incomingSchemeConfirmed && !schemeLibrary.schemesBusy && !scoped.schemeTransferBusy && sync.session != null && !sync.connectionFailed &&
+                                !directory.workspaceSwitchInProgress,
                         onClick = {
-                            schemeImportJob = runSchemeAction {
+                            schemeDrafts.schemeImportJob = runSchemeAction {
                             try {
                                 val saved =
                                     saveMaterializedBundle(quickSchemeStore, reviewed,
-                                        incomingSchemeRequestId ?: randomUuid().also { incomingSchemeRequestId = it })
-                                schemes = quickSchemeStore.list()
-                                schemesUnavailable = false
-                                selectedSchemeId = saved.id
-                                schemeNameDraft = saved.name
-                                incomingScheme = null
-                                recoverableSchemeImports = recoverableSchemeImports.filterNot { it.requestId == incomingSchemeRequestId }
-                                incomingSchemeRequestId = null
-                                incomingSchemeConfirmed = false
-                                statusMessage = Strings.status.saved(saved.name)
+                                        schemeDrafts.incomingSchemeRequestId ?: randomUuid().also { schemeDrafts.incomingSchemeRequestId = it })
+                                schemeLibrary.schemes = quickSchemeStore.list()
+                                schemeLibrary.schemesUnavailable = false
+                                schemeDrafts.selectedSchemeId = saved.id
+                                schemeDrafts.schemeNameDraft = saved.name
+                                scoped.incomingScheme = null
+                                schemeLibrary.recoverableSchemeImports = schemeLibrary.recoverableSchemeImports.filterNot { it.requestId == schemeDrafts.incomingSchemeRequestId }
+                                schemeDrafts.incomingSchemeRequestId = null
+                                scoped.incomingSchemeConfirmed = false
+                                sync.statusMessage = Strings.status.saved(saved.name)
                             } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) {
-                                incomingSchemeConfirmed = false
-                                statusMessage = Strings.schemes.saveUnconfirmed()
+                                scoped.incomingSchemeConfirmed = false
+                                sync.statusMessage = Strings.schemes.saveUnconfirmed()
                                 refreshSchemes()
                                     .onSuccess {
-                                        schemes = it
-                                        schemesUnavailable = false
+                                        schemeLibrary.schemes = it
+                                        schemeLibrary.schemesUnavailable = false
                                     }.onFailure {
-                                        schemesUnavailable =
+                                        schemeLibrary.schemesUnavailable =
                                             true
                                     }
                             }
@@ -8934,42 +8992,42 @@ fun WorkspaceScreen(
                         },
                     )
                     ShellButton(label = Strings.common.cancel(), onClick = {
-                        schemeLibraryJob?.cancel()
-                        incomingScheme = null
-                        incomingSchemeConfirmed = false
+                        schemeLibrary.schemeLibraryJob?.cancel()
+                        scoped.incomingScheme = null
+                        scoped.incomingSchemeConfirmed = false
                     })
                 }
             }
         }
 
-        if (showCanvasGridStyle && session?.canEditContent == true && repository.supportsCanvasStyle) {
-            val gridOwner = requireNotNull(session)
-            CanvasGridStyleDialog(gridOwner, history.workspace, colorPickerModel,
-                onModelChange = { colorPickerModel = it; uiPreferences.colorPickerModel = it },
-                busy = draftPublicationBusy,
-                readLive = { PenCanvasLive(session, history.workspace,
-                    !connectionFailed && !workspaceSwitchInProgress && !draftPublicationBusy && submissionQueue.isEmpty &&
-                        pendingRecovery == null && pendingDraftRecovery == null && !syncInProgress) },
-                onPreview = { canvasGridPreview = it },
+        if (panels.showCanvasGridStyle && sync.session?.canEditContent == true && repository.supportsCanvasStyle) {
+            val gridOwner = requireNotNull(sync.session)
+            CanvasGridStyleDialog(gridOwner, history.workspace, prefs.colorPickerModel,
+                onModelChange = { prefs.colorPickerModel = it; uiPreferences.colorPickerModel = it },
+                busy = sync.draftPublicationBusy,
+                readLive = { PenCanvasLive(sync.session, history.workspace,
+                    !sync.connectionFailed && !directory.workspaceSwitchInProgress && !sync.draftPublicationBusy && sync.submissionQueue.isEmpty &&
+                        sync.pendingRecovery == null && sync.pendingDraftRecovery == null && !sync.syncInProgress) },
+                onPreview = { dialogs.canvasGridPreview = it },
                 onApply = { operation, saved, failed -> dispatchOperation(operation, onSaved = saved, onFailed = failed) },
-                onDismiss = { showCanvasGridStyle = false; canvasGridPreview = null; canvasGridScope = null },
+                onDismiss = { panels.showCanvasGridStyle = false; dialogs.canvasGridPreview = null; dialogs.canvasGridScope = null },
                 onReviewOriginalSubmission = { openOriginalSubmissionReviewFor(gridOwner) })
         }
-        if (showCanvasBackgroundPicker) {
-            val backgroundOwner = remember(canvasBackgroundDraft) { session }
+        if (panels.showCanvasBackgroundPicker) {
+            val backgroundOwner = remember(dialogs.canvasBackgroundDraft) { sync.session }
             val closeBackgroundPicker = {
-                showCanvasBackgroundPicker = false
-                canvasBackgroundPreview = null
-                canvasBackgroundDraft = null
-                canvasBackgroundApply = null
-                canvasBackgroundProblem = null
-                inspectorTextEditing = false
+                panels.showCanvasBackgroundPicker = false
+                dialogs.canvasBackgroundPreview = null
+                dialogs.canvasBackgroundDraft = null
+                dialogs.canvasBackgroundApply = null
+                dialogs.canvasBackgroundProblem = null
+                sel.inspectorTextEditing = false
             }
             ColorPickerWindow(
-                busy = draftPublicationBusy,
-                readOnly = canvasBackgroundApply != null,
-                statusText = canvasBackgroundProblem ?: canvasBackgroundApply?.let { Strings.canvasBackground.publicationPending() }
-                    ?: canvasBackgroundDraft?.let { Strings.canvasBackground.documentStyleVersion(it.styleVersion.toString()) }
+                busy = sync.draftPublicationBusy,
+                readOnly = dialogs.canvasBackgroundApply != null,
+                statusText = dialogs.canvasBackgroundProblem ?: dialogs.canvasBackgroundApply?.let { Strings.canvasBackground.publicationPending() }
+                    ?: dialogs.canvasBackgroundDraft?.let { Strings.canvasBackground.documentStyleVersion(it.styleVersion.toString()) }
                     ?: if (repository.supportsCanvasStyle) Strings.canvasBackground.changedWhileEditing()
                         else Strings.canvasBackground.localPreferenceOnly(),
                 onReviewPending = {
@@ -8990,39 +9048,39 @@ fun WorkspaceScreen(
                         .mapNotNull { customNodeColor(it.colorToken) }
                         .distinctBy { it.toHex() }
                         .take(12),
-                model = colorPickerModel,
+                model = prefs.colorPickerModel,
                 onModelChange = { model ->
-                    colorPickerModel = model
+                    prefs.colorPickerModel = model
                     uiPreferences.colorPickerModel = model
                 },
                 title = Strings.canvasBackground.title(),
-                onPreview = { token -> canvasBackgroundPreview = token },
+                onPreview = { token -> dialogs.canvasBackgroundPreview = token },
                 onApply = { token ->
-                    if (canvasBackgroundApply != null) return@ColorPickerWindow
+                    if (dialogs.canvasBackgroundApply != null) return@ColorPickerWindow
                     if (repository.supportsCanvasStyle) {
                         val operation =
                             try {
-                                val frozen = canvasBackgroundApply
+                                val frozen = dialogs.canvasBackgroundApply
                                 require(frozen == null || frozen.after.backgroundToken == token.lowercase())
-                                checkNotNull(canvasBackgroundDraft).operation(
-                                    checkNotNull(session),
+                                checkNotNull(dialogs.canvasBackgroundDraft).operation(
+                                    checkNotNull(sync.session),
                                     history.workspace,
                                     token,
                                     frozen?.operationId ?: randomUuid(),
                                 )
                             } catch (_: Exception) {
-                                statusMessage = Strings.canvasBackground.changedWhileEditing()
-                                canvasBackgroundProblem = Strings.canvasBackground.changedWhileEditing()
+                                sync.statusMessage = Strings.canvasBackground.changedWhileEditing()
+                                dialogs.canvasBackgroundProblem = Strings.canvasBackground.changedWhileEditing()
                                 return@ColorPickerWindow
                             }
                         if (operation == null) {
                             closeBackgroundPicker()
                         } else {
-                            canvasBackgroundApply = operation
+                            dialogs.canvasBackgroundApply = operation
                             dispatchOperation(operation, onSaved = closeBackgroundPicker,
                                 onFailed = {
-                                    canvasBackgroundProblem = Strings.canvasBackground.publicationUnconfirmed()
-                                    statusMessage = Strings.canvasBackground.publicationUnconfirmed()
+                                    dialogs.canvasBackgroundProblem = Strings.canvasBackground.publicationUnconfirmed()
+                                    sync.statusMessage = Strings.canvasBackground.publicationUnconfirmed()
                                 })
                         }
                     } else {
@@ -9031,7 +9089,7 @@ fun WorkspaceScreen(
                     }
                 },
                 onCancel = closeBackgroundPicker,
-                onEditingChange = { inspectorTextEditing = it },
+                onEditingChange = { sel.inspectorTextEditing = it },
                 modifier =
                     if (compactLayout) {
                         Modifier
@@ -9051,48 +9109,48 @@ fun WorkspaceScreen(
 
     // Relation insertion and AI understanding/diagram dialogs.
     val workspaceAiDialogLayer: @Composable BoxScope.() -> Unit = {
-        relationInsertion?.let { draft ->
-            val insertionOwner = relationInsertionOwner
+        scoped.relationInsertion?.let { draft ->
+            val insertionOwner = scoped.relationInsertionOwner
             fun insertionCurrent() =
-                !connectionFailed && !workspaceSwitchInProgress && session?.canEditContent == true &&
-                    session?.userId == relationInsertionOwner?.userId && session?.clientId == relationInsertionOwner?.clientId &&
-                    session?.workspace?.id == draft.baseline.id &&
-                    draft.isCurrent(history.workspace) && pendingNewNode == null && editingId == null && dragPreviews.isEmpty() &&
-                    transformPreviews.isEmpty() &&
-                    submissionQueue.isEmpty &&
-                    !syncInProgress &&
-                    pendingRecovery == null &&
-                    pendingDraftRecovery == null && !pendingRecoveryBusy && !mediaImportBusy
+                !sync.connectionFailed && !directory.workspaceSwitchInProgress && sync.session?.canEditContent == true &&
+                    sync.session?.userId == scoped.relationInsertionOwner?.userId && sync.session?.clientId == scoped.relationInsertionOwner?.clientId &&
+                    sync.session?.workspace?.id == draft.baseline.id &&
+                    draft.isCurrent(history.workspace) && sel.pendingNewNode == null && sel.editingId == null && sel.dragPreviews.isEmpty() &&
+                    sel.transformPreviews.isEmpty() &&
+                    sync.submissionQueue.isEmpty &&
+                    !sync.syncInProgress &&
+                    sync.pendingRecovery == null &&
+                    sync.pendingDraftRecovery == null && !sync.pendingRecoveryBusy && !dialogs.mediaImportBusy
             RelationInsertionDialog(draft, isCurrent = { insertionCurrent() }, onConfirm = { plan ->
                 if (!insertionCurrent()) {
                     RelationInsertionApplyResult.Rejected
                 } else if (executeAwaited(plan.operation)) {
-                    if (session?.userId == insertionOwner?.userId && session?.clientId == insertionOwner?.clientId &&
-                        session?.workspace?.id == draft.baseline.id && !workspaceSwitchInProgress) {
-                        selectedRelationId = null
-                        selectedIds = setOf(plan.node.id)
+                    if (sync.session?.userId == insertionOwner?.userId && sync.session?.clientId == insertionOwner?.clientId &&
+                        sync.session?.workspace?.id == draft.baseline.id && !directory.workspaceSwitchInProgress) {
+                        sel.selectedRelationId = null
+                        sel.selectedIds = setOf(plan.node.id)
                         RelationInsertionApplyResult.Queued
                     } else RelationInsertionApplyResult.Unconfirmed
                 } else {
                     RelationInsertionApplyResult.Unconfirmed
                 }
             }, onDismiss = {
-                relationInsertion = null
-                relationInsertionOwner = null
+                scoped.relationInsertion = null
+                scoped.relationInsertionOwner = null
             }, onReviewPending = { insertionOwner?.let { openOriginalSubmissionReviewFor(it) } })
         }
 
-        if ((showAiUnderstanding || showAiDiagram) && !connectionFailed && !workspaceSwitchInProgress) {
-            val opened = remember(draftReviewScopeId) { session }
+        if ((scoped.showAiUnderstanding || scoped.showAiDiagram) && !sync.connectionFailed && !directory.workspaceSwitchInProgress) {
+            val opened = remember(draftReviewScopeId) { sync.session }
             val snapshot = remember(draftReviewScopeId) { history.workspace }
             if (opened != null) {
                 fun diagramCurrent(): Boolean =
-                    showAiDiagram && !connectionFailed && !workspaceSwitchInProgress &&
-                        session?.userId == opened.userId && session?.clientId == opened.clientId &&
-                        session?.workspace?.id == opened.workspace.id && session?.workspaceVersion == opened.workspaceVersion &&
-                        session?.canEditContent == true && history.workspace == snapshot && submissionQueue.isEmpty &&
-                        !syncInProgress && pendingRecovery == null && pendingDraftRecovery == null && !pendingRecoveryBusy &&
-                        !mediaImportBusy
+                    scoped.showAiDiagram && !sync.connectionFailed && !directory.workspaceSwitchInProgress &&
+                        sync.session?.userId == opened.userId && sync.session?.clientId == opened.clientId &&
+                        sync.session?.workspace?.id == opened.workspace.id && sync.session?.workspaceVersion == opened.workspaceVersion &&
+                        sync.session?.canEditContent == true && history.workspace == snapshot && sync.submissionQueue.isEmpty &&
+                        !sync.syncInProgress && sync.pendingRecovery == null && sync.pendingDraftRecovery == null && !sync.pendingRecoveryBusy &&
+                        !dialogs.mediaImportBusy
 
                 suspend fun diagramFresh(): Boolean {
                     if (!diagramCurrent()) throw AiProbePreflightException(AiProbeFailure.WorkspaceScopeChanged)
@@ -9119,10 +9177,10 @@ fun WorkspaceScreen(
                     if (fresh.workspace != snapshot) throw AiProbePreflightException(AiProbeFailure.WorkspaceSnapshotChanged)
                     return true
                 }
-                if (showAiDiagram) {
+                if (scoped.showAiDiagram) {
                     AiDiagramToolDialog(
                         snapshot,
-                        selectedIds,
+                        sel.selectedIds,
                         previewBackupRuntime = draftBackupRuntime,
                         supportsRelationGeometry = repository.supportsRelationGeometry,
                         validateScope = { diagramFresh() },
@@ -9132,7 +9190,7 @@ fun WorkspaceScreen(
                                 AiDiagramApplyOutcome.Rejected
                             } else {
                                 val fresh = withTimeout(15_000) { repository.refresh(opened) }
-                                val live = session
+                                val live = sync.session
                                 if (!diagramCurrent() || live == null) {
                                     AiDiagramApplyOutcome.Rejected
                                 } else {
@@ -9155,22 +9213,22 @@ fun WorkspaceScreen(
                                 }
                             }
                         },
-                        onDismiss = { showAiDiagram = false },
+                        onDismiss = { scoped.showAiDiagram = false },
                         onReviewOriginalSubmission = {
                             openOriginalSubmissionReviewFor(opened)
                         },
-                        initialChangesExpanded = PanelSection.AiChanges.token !in collapsedPanelSections,
+                        initialChangesExpanded = PanelSection.AiChanges.token !in prefs.collapsedPanelSections,
                         onChangesExpandedChange = { expanded ->
-                            val next = if (expanded) collapsedPanelSections - PanelSection.AiChanges.token else collapsedPanelSections + PanelSection.AiChanges.token
-                            collapsedPanelSections = next; uiPreferences.collapsedPanelSections = next
+                            val next = if (expanded) prefs.collapsedPanelSections - PanelSection.AiChanges.token else prefs.collapsedPanelSections + PanelSection.AiChanges.token
+                            prefs.collapsedPanelSections = next; uiPreferences.collapsedPanelSections = next
                         },
                     )
                 } else {
                     AiUnderstandingDialog(
                         snapshot,
-                        selectedIds,
+                        sel.selectedIds,
                         viewport,
-                        CanvasSize(canvasSize.width.toFloat(), canvasSize.height.toFloat()),
+                        CanvasSize(sel.canvasSize.width.toFloat(), sel.canvasSize.height.toFloat()),
                         validateScope = {
                             fun checkCurrent() {
                                 if (latestDraftReviewScopeId != draftReviewScopeId || latestSession?.userId != opened.userId ||
@@ -9193,12 +9251,12 @@ fun WorkspaceScreen(
                             }
                             true
                         },
-                        onDismiss = { showAiUnderstanding = false },
+                        onDismiss = { scoped.showAiUnderstanding = false },
                         onTools =
-                            if (opened.canEditContent && submissionQueue.isEmpty && pendingRecovery == null &&
-                                pendingDraftRecovery == null
+                            if (opened.canEditContent && sync.submissionQueue.isEmpty && sync.pendingRecovery == null &&
+                                sync.pendingDraftRecovery == null
                             ) {
-                                ({ showAiDiagram = true })
+                                ({ scoped.showAiDiagram = true })
                             } else {
                                 null
                             },
@@ -9210,60 +9268,60 @@ fun WorkspaceScreen(
 
     // Clipboard, sequence, export, pen, recovery and sync dialogs.
     val workspaceSessionDialogLayer: @Composable BoxScope.() -> Unit = {
-        pendingClipboardPaste?.let { draft ->
-            val canRetry = draft.canRetry(session, history.workspace,
-                !connectionFailed && !workspaceSwitchInProgress && !syncInProgress && !mediaImportBusy &&
-                    pendingRecovery == null && pendingDraftRecovery == null &&
+        scoped.pendingClipboardPaste?.let { draft ->
+            val canRetry = draft.canRetry(sync.session, history.workspace,
+                !sync.connectionFailed && !directory.workspaceSwitchInProgress && !sync.syncInProgress && !dialogs.mediaImportBusy &&
+                    sync.pendingRecovery == null && sync.pendingDraftRecovery == null &&
                     (repository.supportsSequenceDiagrams || draft.payload.sequenceDiagrams.isEmpty()) &&
-                    selectionMediaAvailable(draft.payload, session?.workspace?.id, workspaceAssets))
+                    selectionMediaAvailable(draft.payload, sync.session?.workspace?.id, directory.workspaceAssets))
             ClipboardPasteRetryDialog(draft, canRetry, onRetry = {
-                if (canRetry && draft.canRetry(session, history.workspace, !connectionFailed && !workspaceSwitchInProgress) &&
+                if (canRetry && draft.canRetry(sync.session, history.workspace, !sync.connectionFailed && !directory.workspaceSwitchInProgress) &&
                     executeAwaited(draft.insertion.operation)) {
-                    selectedIds = draft.insertion.selectedIds
-                    selectedRelationId = null
-                    editingId = null
-                    pendingClipboardPaste = null
+                    sel.selectedIds = draft.insertion.selectedIds
+                    sel.selectedRelationId = null
+                    sel.editingId = null
+                    scoped.pendingClipboardPaste = null
                     true
                 } else false
-            }, onDismiss = { pendingClipboardPaste = null })
+            }, onDismiss = { scoped.pendingClipboardPaste = null })
         }
-        if (showSequenceCreation && session?.canEditContent == true && repository.supportsSequenceDiagrams && !connectionFailed &&
-            !workspaceSwitchInProgress
+        if (scoped.showSequenceCreation && sync.session?.canEditContent == true && repository.supportsSequenceDiagrams && !sync.connectionFailed &&
+            !directory.workspaceSwitchInProgress
         ) {
-            val sequenceOwner = checkNotNull(session)
+            val sequenceOwner = checkNotNull(sync.session)
             SequenceCreationDialog(
                 sequenceOwner,
                 history.workspace,
                 viewport.screenToWorld(
                     Vec2(
-                        canvasSize.width / 2f,
-                        canvasSize.height / 2f,
+                        sel.canvasSize.width / 2f,
+                        sel.canvasSize.height / 2f,
                     ),
                 ),
-                editingContainerId = sequenceEditTarget,
+                editingContainerId = scoped.sequenceEditTarget,
                 sourceBackupRuntime = draftBackupRuntime,
                 sourceImportRuntime = draftImportRuntime,
                 maximumAtomicOperations = repository.maximumAtomicOperations,
                 submissionOperationCount = repository::submissionOperationCount,
                 readLive = {
                     PenCanvasLive(
-                        session,
+                        sync.session,
                         history.workspace,
-                        showSequenceCreation && !connectionFailed && !workspaceSwitchInProgress && !draftPublicationBusy &&
-                            submissionQueue.isEmpty && pendingRecovery == null && pendingDraftRecovery == null && !syncInProgress &&
-                            !mediaImportBusy,
+                        scoped.showSequenceCreation && !sync.connectionFailed && !directory.workspaceSwitchInProgress && !sync.draftPublicationBusy &&
+                            sync.submissionQueue.isEmpty && sync.pendingRecovery == null && sync.pendingDraftRecovery == null && !sync.syncInProgress &&
+                            !dialogs.mediaImportBusy,
                     )
                 },
                 commit = { operation, target ->
                     if (executeAwaited(operation)) {
-                        selectedIds = setOf(target)
-                        selectedRelationId = null
+                        sel.selectedIds = setOf(target)
+                        sel.selectedRelationId = null
                         history.workspace.objects[target]?.transform?.let { transform ->
                             viewport =
                                 viewport.fit(
                                     transform.position,
                                     transform.position + Vec2(transform.size.width, transform.size.height),
-                                    CanvasSize(canvasSize.width.toFloat(), canvasSize.height.toFloat()),
+                                    CanvasSize(sel.canvasSize.width.toFloat(), sel.canvasSize.height.toFloat()),
                                 )
                         }
                         true
@@ -9271,76 +9329,76 @@ fun WorkspaceScreen(
                         false
                     }
                 },
-                onDismiss = { showSequenceCreation = false; sequenceEditTarget = null },
+                onDismiss = { scoped.showSequenceCreation = false; scoped.sequenceEditTarget = null },
                 onReviewOriginalSubmission = { openOriginalSubmissionReviewFor(sequenceOwner) },
             )
         }
-        if (showCanvasExport && session != null && !connectionFailed && !workspaceSwitchInProgress) {
-            val exportOwner = remember { checkNotNull(session) }
+        if (scoped.showCanvasExport && sync.session != null && !sync.connectionFailed && !directory.workspaceSwitchInProgress) {
+            val exportOwner = remember { checkNotNull(sync.session) }
             val exportEpoch = remember { draftReviewScopeId }
-            val exportSelection = remember { selectedIds.toSet() }
+            val exportSelection = remember { sel.selectedIds.toSet() }
             val exportBackground = remember { canvasBackgroundToken }
             val exportCapture = remember { runCatching { CanvasExportCapture(exportOwner, history.workspace, exportEpoch) }.getOrNull() }
             if (exportCapture != null) {
                 CanvasExportDialog(exportCapture, exportSelection, exportEpoch, configuredCanvasExportRuntime, mediaImportRuntime,
                     exportBackground, readLive = {
-                        CanvasExportLive(session, history.workspace, draftReviewScopeId,
-                            showCanvasExport && !connectionFailed && !workspaceSwitchInProgress && !mediaImportBusy &&
-                                !syncInProgress && submissionQueue.isEmpty && pendingRecovery == null && pendingDraftRecovery == null &&
-                                !pendingRecoveryBusy && !pendingRecoveryChecking)
-                    }, onDismiss = { showCanvasExport = false })
+                        CanvasExportLive(sync.session, history.workspace, draftReviewScopeId,
+                            scoped.showCanvasExport && !sync.connectionFailed && !directory.workspaceSwitchInProgress && !dialogs.mediaImportBusy &&
+                                !sync.syncInProgress && sync.submissionQueue.isEmpty && sync.pendingRecovery == null && sync.pendingDraftRecovery == null &&
+                                !sync.pendingRecoveryBusy && !sync.pendingRecoveryChecking)
+                    }, onDismiss = { scoped.showCanvasExport = false })
             } else {
-                LaunchedEffect(Unit) { statusMessage = Strings.canvasExport.invalid(); showCanvasExport = false }
+                LaunchedEffect(Unit) { sync.statusMessage = Strings.canvasExport.invalid(); scoped.showCanvasExport = false }
             }
         }
 
-        if (showPenDraft && session?.canEditContent == true && !connectionFailed && !workspaceSwitchInProgress) {
-            val penOwner = checkNotNull(session)
+        if (scoped.showPenDraft && sync.session?.canEditContent == true && !sync.connectionFailed && !directory.workspaceSwitchInProgress) {
+            val penOwner = checkNotNull(sync.session)
             PenCanvasDialog(
                 penOwner,
                 history.workspace,
-                viewport.screenToWorld(Vec2(canvasSize.width / 2f, canvasSize.height / 2f)),
-                selectedIds,
+                viewport.screenToWorld(Vec2(sel.canvasSize.width / 2f, sel.canvasSize.height / 2f)),
+                sel.selectedIds,
                 repository.supportsVectorPaths,
                 readLive = {
                     PenCanvasLive(
-                        session,
+                        sync.session,
                         history.workspace,
-                        showPenDraft && !connectionFailed && !workspaceSwitchInProgress && !draftPublicationBusy &&
-                            !syncInProgress && !mediaImportBusy && submissionQueue.isEmpty && pendingRecovery == null && pendingDraftRecovery == null,
+                        scoped.showPenDraft && !sync.connectionFailed && !directory.workspaceSwitchInProgress && !sync.draftPublicationBusy &&
+                            !sync.syncInProgress && !dialogs.mediaImportBusy && sync.submissionQueue.isEmpty && sync.pendingRecovery == null && sync.pendingDraftRecovery == null,
                     )
                 },
                 commit = { operation, target ->
                     if (executeAwaited(operation)) {
-                        selectedIds = setOf(target)
-                        selectedRelationId = null
+                        sel.selectedIds = setOf(target)
+                        sel.selectedRelationId = null
                         true
                     } else {
                         false
                     }
                 },
-                onDismiss = { showPenDraft = false },
+                onDismiss = { scoped.showPenDraft = false },
                 onReviewOriginalSubmission = { openOriginalSubmissionReviewFor(penOwner) },
             )
         }
-        if (showOriginalSubmissionReview) {
-            OriginalSubmissionReviewDialog(pendingRecovery, pendingDraftRecovery,
-                busy = pendingRecoveryBusy || pendingRecoveryChecking || !submissionQueue.isEmpty || syncInProgress,
-                enabled = session != null && !connectionFailed && !workspaceSwitchInProgress,
-                message = pendingReceiptMessage ?: statusMessage,
-                onReadLocal = { pendingRecoveryRevision++ },
+        if (scoped.showOriginalSubmissionReview) {
+            OriginalSubmissionReviewDialog(sync.pendingRecovery, sync.pendingDraftRecovery,
+                busy = sync.pendingRecoveryBusy || sync.pendingRecoveryChecking || !sync.submissionQueue.isEmpty || sync.syncInProgress,
+                enabled = sync.session != null && !sync.connectionFailed && !directory.workspaceSwitchInProgress,
+                message = sync.pendingReceiptMessage ?: sync.statusMessage,
+                onReadLocal = { sync.pendingRecoveryRevision++ },
                 onReadReceipt = { inspectPendingReceipt(false) },
-                onReviewDraft = { showOriginalSubmissionReview = false; reviewPendingDraft() },
-                onDismiss = { showOriginalSubmissionReview = false })
+                onReviewDraft = { scoped.showOriginalSubmissionReview = false; reviewPendingDraft() },
+                onDismiss = { scoped.showOriginalSubmissionReview = false })
         }
-        if (showStoppedRecovery && !connectionFailed && !workspaceSwitchInProgress) {
-            val opened = session
+        if (scoped.showStoppedRecovery && !sync.connectionFailed && !directory.workspaceSwitchInProgress) {
+            val opened = sync.session
             val ownerScope = draftReviewScopeId
             if (opened != null) {
                 StoppedSubmissionDialog(
-                    entries = stoppedRecovery,
+                    entries = scoped.stoppedRecovery,
                     canPublish = {
-                        showStoppedRecovery && latestDraftReviewScopeId == ownerScope && !connectionFailed && !workspaceSwitchInProgress &&
+                        scoped.showStoppedRecovery && latestDraftReviewScopeId == ownerScope && !sync.connectionFailed && !directory.workspaceSwitchInProgress &&
                             latestSession?.userId == opened.userId && latestSession?.clientId == opened.clientId &&
                             latestSession?.workspace?.id == opened.workspace.id
                     },
@@ -9359,14 +9417,14 @@ fun WorkspaceScreen(
                         } else {
                             null
                         },
-                    onEvidenceSaved = { stoppedRecoveryRevision++ },
-                    onReload = { stoppedRecoveryRevision++ },
-                    onDismiss = { showStoppedRecovery = false },
+                    onEvidenceSaved = { scoped.stoppedRecoveryRevision++ },
+                    onReload = { scoped.stoppedRecoveryRevision++ },
+                    onDismiss = { scoped.showStoppedRecovery = false },
                 )
             }
         }
-        if (showDraftImport && !connectionFailed && !workspaceSwitchInProgress) {
-            val opened = session
+        if (scoped.showDraftImport && !sync.connectionFailed && !directory.workspaceSwitchInProgress) {
+            val opened = sync.session
             if (opened != null) {
                 WorkspaceDraftImportDialog(
                     onInspect = { content ->
@@ -9377,7 +9435,7 @@ fun WorkspaceScreen(
                         try {
                             inspectWorkspaceDraftBackup(content, opened, ::stillCurrent) { repository.refresh(it) }
                         } catch (error: Exception) {
-                            if (stillCurrent() && (error as? BackendHttpException)?.isWorkspaceAccessLoss == true) connectionFailed = true
+                            if (stillCurrent() && (error as? BackendHttpException)?.isWorkspaceAccessLoss == true) sync.connectionFailed = true
                             throw error
                         }
                     },
@@ -9408,7 +9466,7 @@ fun WorkspaceScreen(
                                 if (stillCurrent() &&
                                     (error as? BackendHttpException)?.isWorkspaceAccessLoss == true
                                 ) {
-                                    connectionFailed = true
+                                    sync.connectionFailed = true
                                 }
                                 throw error
                             }
@@ -9436,44 +9494,44 @@ fun WorkspaceScreen(
                         if (allowed) {
                             refreshDraftMergeReview(review, current, opened)
                         } else {
-                            showDraftImport = false
+                            scoped.showDraftImport = false
                             review
                         }
                     },
-                    onDismiss = { showDraftImport = false },
+                    onDismiss = { scoped.showDraftImport = false },
                 )
             }
         }
 
-        val reviewOwner = draftReviewOwner
-        val reviewed = draftReview
-        if (!showDraftImport && reviewed != null && reviewOwner != null && !connectionFailed &&
-            session?.userId == reviewOwner.userId && session?.clientId == reviewOwner.clientId &&
-            session?.workspace?.id == reviewOwner.workspace.id && pendingDraftRecovery?.id == reviewed.draftId
+        val reviewOwner = scoped.draftReviewOwner
+        val reviewed = scoped.draftReview
+        if (!scoped.showDraftImport && reviewed != null && reviewOwner != null && !sync.connectionFailed &&
+            sync.session?.userId == reviewOwner.userId && sync.session?.clientId == reviewOwner.clientId &&
+            sync.session?.workspace?.id == reviewOwner.workspace.id && sync.pendingDraftRecovery?.id == reviewed.draftId
         ) {
             WorkspaceDraftReviewDialog(
                 reviewed,
-                pendingRecoveryBusy,
-                draftReviewMessage,
+                sync.pendingRecoveryBusy,
+                scoped.draftReviewMessage,
                 onCopyBackup = { reviewPendingDraft(copyBackup = true) },
                 onSaveBackup = if (draftBackupRuntime.chooseDestination != null) ({ reviewPendingDraft(saveBackup = true) }) else null,
                 saveChoosesFolder = draftBackupRuntime.choosesFolder,
                 saveUsesBrowserDownload = draftBackupRuntime.usesBrowserDownload,
                 onDismiss = {
-                    draftReview = null
-                    draftReviewOwner = null
-                    draftReviewMessage = null
+                    scoped.draftReview = null
+                    scoped.draftReviewOwner = null
+                    scoped.draftReviewMessage = null
                 },
             )
         }
 
-        if (showLocalSync && syncServerRepository != null) {
-            val opened = session
+        if (scoped.showLocalSync && syncServerRepository != null) {
+            val opened = sync.session
             val ownerScope = draftReviewScopeId
             if (opened != null) LocalWorkspaceSyncDialog(repository, opened, syncServerRepository,
                 backupRuntime = draftBackupRuntime,
                 canContinue = {
-                    showLocalSync && latestDraftReviewScopeId == ownerScope && !connectionFailed && !workspaceSwitchInProgress &&
+                    scoped.showLocalSync && latestDraftReviewScopeId == ownerScope && !sync.connectionFailed && !directory.workspaceSwitchInProgress &&
                         latestSession?.userId == opened.userId && latestSession?.clientId == opened.clientId &&
                         latestSession?.workspace?.id == opened.workspace.id
                 }, onApply = { snapshot, operation, verification, materialized ->
@@ -9482,7 +9540,7 @@ fun WorkspaceScreen(
                     check(before.workspace == snapshot.local.workspace)
                     val next = before.execute(operation)
                     check(next.succeeded)
-                    draftPublicationBusy = true
+                    sync.draftPublicationBusy = true
                     try {
                         val rebase = snapshot.rebaseProposal
                         if (materialized != null) check(materialized.reviewed == snapshot && materialized.localTarget == operation.after)
@@ -9497,35 +9555,35 @@ fun WorkspaceScreen(
                         check(applied.snapshot.local.workspace == next.history.workspace)
                         if (latestDraftReviewScopeId == ownerScope && latestSyncApplyHistory == before) {
                             history = next.history
-                            session = applied.snapshot.local
-                            selectedIds = selectedIds.intersect(history.workspace.objects.keys)
-                            if (selectedRelationId !in history.workspace.relations) selectedRelationId = null
-                            workspaceSummaries = workspaceSummaries.map {
+                            sync.session = applied.snapshot.local
+                            sel.selectedIds = sel.selectedIds.intersect(history.workspace.objects.keys)
+                            if (sel.selectedRelationId !in history.workspace.relations) sel.selectedRelationId = null
+                            directory.workspaceSummaries = directory.workspaceSummaries.map {
                                 if (it.id == history.workspace.id) it.copy(title = history.workspace.title, workspaceVersion = history.workspace.version) else it
                             }
-                            statusMessage = if (rebase != null) Strings.localSync.rebaseApplied() else Strings.localSync.appliedLocal()
+                            sync.statusMessage = if (rebase != null) Strings.localSync.rebaseApplied() else Strings.localSync.appliedLocal()
                         }
                         applied
-                    } finally { draftPublicationBusy = false }
-                }, onDismiss = { showLocalSync = false })
+                    } finally { sync.draftPublicationBusy = false }
+                }, onDismiss = { scoped.showLocalSync = false })
         }
     }
 
     // Preferences and the command palette.
     val workspacePreferencesLayer: @Composable BoxScope.() -> Unit = {
-        if (showPreferences) {
+        if (panels.showPreferences) {
             val preferenceOnlineStatus = when {
                 repository.isLocalOnly -> Strings.preferences.onlineUnused()
-                session == null -> Strings.preferences.onlineWaiting()
-                connectionFailed -> Strings.preferences.onlineOffline()
-                realtimeOwner != null && realtimeStatus == BackendRealtimeStatus.Live -> Strings.preferences.onlineRealtime()
+                sync.session == null -> Strings.preferences.onlineWaiting()
+                sync.connectionFailed -> Strings.preferences.onlineOffline()
+                sync.realtimeOwner != null && sync.realtimeStatus == BackendRealtimeStatus.Live -> Strings.preferences.onlineRealtime()
                 else -> Strings.preferences.onlineConnected()
             }
             val localStorageStatus = if (repository.isLocalOnly) Strings.preferences.localActive() else Strings.preferences.localDrafts()
             val onlineStorageStatus = when {
                 repository.isLocalOnly -> Strings.preferences.onlineUnused()
-                connectionFailed -> Strings.preferences.onlineOffline()
-                session != null -> Strings.preferences.onlineConnected()
+                sync.connectionFailed -> Strings.preferences.onlineOffline()
+                sync.session != null -> Strings.preferences.onlineConnected()
                 else -> Strings.preferences.onlineWaiting()
             }
             PreferencesDialog(
@@ -9538,41 +9596,41 @@ fun WorkspaceScreen(
                 storageMode = workspaceStorageMode ?: if (repository.isLocalOnly) cg.creamgod.boarderless.data.WorkspaceStorageMode.Local else cg.creamgod.boarderless.data.WorkspaceStorageMode.Server,
                 localStorageStatus = localStorageStatus,
                 onlineStorageStatus = onlineStorageStatus,
-                savedStatus = statusMessage.ifBlank { Strings.preferences.noPendingChanges() },
-                pendingSaveCount = submissionQueue.size,
+                savedStatus = sync.statusMessage.ifBlank { Strings.preferences.noPendingChanges() },
+                pendingSaveCount = sync.submissionQueue.size,
                 appVersion = AppVersion,
-                defaultNodeTextPlacement = defaultNodeTextPlacement,
-                defaultCanvasBackground = defaultCanvasBackground,
-                defaultCanvasGridStyle = defaultCanvasGridStyle,
-                defaultNodeShape = defaultNodeShape,
-                defaultNodeLayout = defaultNodeLayout,
-                keyboardShortcuts = keyboardShortcuts,
-                scrollZoomSensitivity = scrollZoomSensitivity,
-                canvasPanSensitivity = canvasPanSensitivity,
-                exportMaxDimension = exportMaxDimension,
-                exportMaxPixels = exportMaxPixels,
+                defaultNodeTextPlacement = prefs.defaultNodeTextPlacement,
+                defaultCanvasBackground = prefs.defaultCanvasBackground,
+                defaultCanvasGridStyle = prefs.defaultCanvasGridStyle,
+                defaultNodeShape = prefs.defaultNodeShape,
+                defaultNodeLayout = prefs.defaultNodeLayout,
+                keyboardShortcuts = prefs.keyboardShortcuts,
+                scrollZoomSensitivity = prefs.scrollZoomSensitivity,
+                canvasPanSensitivity = prefs.canvasPanSensitivity,
+                exportMaxDimension = prefs.exportMaxDimension,
+                exportMaxPixels = prefs.exportMaxPixels,
                 onDefaultNodeTextPlacementChange = { value ->
                     runCatching { uiPreferences.defaultNodeTextPlacement = value }
-                        .onSuccess { defaultNodeTextPlacement = value }
+                        .onSuccess { prefs.defaultNodeTextPlacement = value }
                 },
                 onDefaultCanvasBackgroundChange = { value ->
                     runCatching { uiPreferences.defaultCanvasBackground = value }
-                        .onSuccess { defaultCanvasBackground = value }
+                        .onSuccess { prefs.defaultCanvasBackground = value }
                 },
                 onDefaultCanvasGridStyleChange = { value ->
                     runCatching { uiPreferences.defaultCanvasGridStyle = value }
-                        .onSuccess { defaultCanvasGridStyle = value }
+                        .onSuccess { prefs.defaultCanvasGridStyle = value }
                 },
                 onDefaultNodeShapeChange = { value ->
                     runCatching { uiPreferences.defaultNodeShape = value }
-                        .onSuccess { defaultNodeShape = value }
+                        .onSuccess { prefs.defaultNodeShape = value }
                 },
                 onDefaultNodeLayoutChange = { value ->
                     runCatching { uiPreferences.defaultNodeLayout = value }
-                        .onSuccess { defaultNodeLayout = value }
+                        .onSuccess { prefs.defaultNodeLayout = value }
                 },
                 onKeyboardShortcutChange = { action, shortcut ->
-                    val conflict = shortcut != null && keyboardShortcuts.any { (otherAction, current) ->
+                    val conflict = shortcut != null && prefs.keyboardShortcuts.any { (otherAction, current) ->
                         otherAction != action && (current == shortcut ||
                             (otherAction == KeyboardShortcutAction.Delete &&
                                 current == KeyboardShortcutPreferences.defaults[KeyboardShortcutAction.Delete] &&
@@ -9580,42 +9638,42 @@ fun WorkspaceScreen(
                     }
                     if (conflict) false else runCatching {
                         keyboardShortcutPreferences.set(action, shortcut)
-                        keyboardShortcuts = keyboardShortcuts + (action to shortcut)
+                        prefs.keyboardShortcuts = prefs.keyboardShortcuts + (action to shortcut)
                     }.isSuccess
                 },
                 onResetKeyboardShortcuts = {
                     keyboardShortcutPreferences.reset()
-                    keyboardShortcuts = KeyboardShortcutAction.entries.associateWith(keyboardShortcutPreferences::get)
+                    prefs.keyboardShortcuts = KeyboardShortcutAction.entries.associateWith(keyboardShortcutPreferences::get)
                 },
                 onScrollZoomSensitivityChange = { value ->
                     runCatching { uiPreferences.scrollZoomSensitivity = value }
-                        .onSuccess { scrollZoomSensitivity = value }
+                        .onSuccess { prefs.scrollZoomSensitivity = value }
                 },
                 onCanvasPanSensitivityChange = { value ->
                     runCatching { uiPreferences.canvasPanSensitivity = value }
-                        .onSuccess { canvasPanSensitivity = value }
+                        .onSuccess { prefs.canvasPanSensitivity = value }
                 },
                 onExportMaxDimensionChange = { value ->
                     runCatching { uiPreferences.exportMaxDimension = value }
-                        .onSuccess { exportMaxDimension = value }
+                        .onSuccess { prefs.exportMaxDimension = value }
                 },
                 onExportMaxPixelsChange = { value ->
                     runCatching { uiPreferences.exportMaxPixels = value }
-                        .onSuccess { exportMaxPixels = value }
+                        .onSuccess { prefs.exportMaxPixels = value }
                 },
-                onDismiss = { showPreferences = false },
+                onDismiss = { panels.showPreferences = false },
             )
         }
-        if (showCommandPalette) {
+        if (panels.showCommandPalette) {
             CommandPalette(
-                query = commandPaletteQuery,
+                query = panels.commandPaletteQuery,
                 entries = commandPaletteEntries,
                 compact = compactLayout,
-                onQueryChange = { commandPaletteQuery = it },
+                onQueryChange = { panels.commandPaletteQuery = it },
                 onInvoke = ::invokePaletteEntry,
                 onDismiss = {
-                    showCommandPalette = false
-                    commandPaletteQuery = ""
+                    panels.showCommandPalette = false
+                    panels.commandPaletteQuery = ""
                     focusManager.clearFocus()
                     canvasFocusRequester.requestFocus()
                 },
@@ -9628,20 +9686,20 @@ fun WorkspaceScreen(
         modifier =
             Modifier
                 .fillMaxSize()
-                .onSizeChanged { canvasSize = it }
+                .onSizeChanged { sel.canvasSize = it }
                 .onKeyEvent { event ->
                     val command = event.isMetaPressed || event.isCtrlPressed
                     // Bubble only: focused text fields process editing before canvas shortcuts.
                     // The focus guard also protects keys a field intentionally leaves unhandled.
-                    if (draftReviewVisible || editingId != null || inspectorTextEditing || workspaceFormEditing ||
-                        (showComponentLibrary && (componentLibraryFocused || giphyTextEditing))
+                    if (draftReviewVisible || sel.editingId != null || sel.inspectorTextEditing || sel.workspaceFormEditing ||
+                        (panels.showComponentLibrary && (sel.componentLibraryFocused || sel.giphyTextEditing))
                     ) {
                         return@onKeyEvent false
                     }
-                    if (brushMode) {
+                    if (scoped.brushMode) {
                         if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
-                            brushMode = false
-                            selectedIds = brushUi.lastObjectId?.takeIf { history.workspace.objectById(it) != null }?.let(::setOf).orEmpty()
+                            scoped.brushMode = false
+                            sel.selectedIds = brushUi.lastObjectId?.takeIf { history.workspace.objectById(it) != null }?.let(::setOf).orEmpty()
                         }
                         return@onKeyEvent true
                     }
@@ -9650,9 +9708,9 @@ fun WorkspaceScreen(
                         return@onKeyEvent true
                     }
                     if (
-                        event.type != KeyEventType.KeyDown || editingId != null || inspectorTextEditing ||
-                        workspaceFormEditing ||
-                        showCommandPalette
+                        event.type != KeyEventType.KeyDown || sel.editingId != null || sel.inspectorTextEditing ||
+                        sel.workspaceFormEditing ||
+                        panels.showCommandPalette
                     ) {
                         return@onKeyEvent false
                     }
@@ -9709,7 +9767,7 @@ fun WorkspaceScreen(
 
                         command && event.key == Key.G && event.isShiftPressed -> {
                             (
-                                selectedIds
+                                sel.selectedIds
                                     .singleOrNull()
                                     ?.let(history.workspace::objectById) as? GroupFrame
                             )?.let(::ungroup)
@@ -9751,43 +9809,43 @@ fun WorkspaceScreen(
                         }
 
                         event.key == Key.Escape -> {
-                            if (multiSelectionMode) {
-                                multiSelectionMode = false
-                                selectedIds = emptySet()
-                                selectedRelationId = null
-                                dragPreviews = emptyMap()
-                                transformPreviews = emptyMap()
-                                alignmentGuides = AlignmentGuides()
-                            } else if (areaSelectionMode) {
-                                areaSelectionMode = false
-                                marquee = null
-                            } else if (showCommandPalette) {
-                                showCommandPalette = false
-                                commandPaletteQuery = ""
-                            } else if (showCompactMenu) {
-                                showCompactMenu = false
-                            } else if (showWorkspaceSwitcher) {
-                                showWorkspaceSwitcher = false
-                                workspaceDeleteArmed = false
-                            } else if (showMembersPanel) {
-                                showMembersPanel = false
-                                memberRemoveArmed = null
-                            } else if (showComponentLibrary) {
-                                showComponentLibrary = false
-                                libraryDragPreview = null
-                            } else if (showSchemeLibrary) {
-                                showSchemeLibrary = false
-                            } else if (showLayersPanel) {
-                                showLayersPanel = false
-                            } else if (showHistoryPanel) {
-                                showHistoryPanel = false
+                            if (sel.multiSelectionMode) {
+                                sel.multiSelectionMode = false
+                                sel.selectedIds = emptySet()
+                                sel.selectedRelationId = null
+                                sel.dragPreviews = emptyMap()
+                                sel.transformPreviews = emptyMap()
+                                sel.alignmentGuides = AlignmentGuides()
+                            } else if (sel.areaSelectionMode) {
+                                sel.areaSelectionMode = false
+                                sel.marquee = null
+                            } else if (panels.showCommandPalette) {
+                                panels.showCommandPalette = false
+                                panels.commandPaletteQuery = ""
+                            } else if (panels.showCompactMenu) {
+                                panels.showCompactMenu = false
+                            } else if (panels.showWorkspaceSwitcher) {
+                                panels.showWorkspaceSwitcher = false
+                                directory.workspaceDeleteArmed = false
+                            } else if (panels.showMembersPanel) {
+                                panels.showMembersPanel = false
+                                directory.memberRemoveArmed = null
+                            } else if (panels.showComponentLibrary) {
+                                panels.showComponentLibrary = false
+                                sel.libraryDragPreview = null
+                            } else if (panels.showSchemeLibrary) {
+                                panels.showSchemeLibrary = false
+                            } else if (panels.showLayersPanel) {
+                                panels.showLayersPanel = false
+                            } else if (panels.showHistoryPanel) {
+                                panels.showHistoryPanel = false
                             } else {
-                                selectedIds = emptySet()
-                                selectedRelationId = null
-                                editingId = null
-                                dragPreviews = emptyMap()
-                                transformPreviews = emptyMap()
-                                alignmentGuides = AlignmentGuides()
+                                sel.selectedIds = emptySet()
+                                sel.selectedRelationId = null
+                                sel.editingId = null
+                                sel.dragPreviews = emptyMap()
+                                sel.transformPreviews = emptyMap()
+                                sel.alignmentGuides = AlignmentGuides()
                             }
                             true
                         }
