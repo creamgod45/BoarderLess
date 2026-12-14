@@ -18,6 +18,7 @@ import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -4678,182 +4679,19 @@ fun WorkspaceScreen(
     }
 
     val glassHazeState = remember { HazeState() }
-    CompositionLocalProvider(LocalGlassHazeState provides glassHazeState) {
-    WorkspaceCanvasSurface(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .onSizeChanged { canvasSize = it }
-                .onKeyEvent { event ->
-                    val command = event.isMetaPressed || event.isCtrlPressed
-                    // Bubble only: focused text fields process editing before canvas shortcuts.
-                    // The focus guard also protects keys a field intentionally leaves unhandled.
-                    if (draftReviewVisible || editingId != null || inspectorTextEditing || workspaceFormEditing ||
-                        (showComponentLibrary && (componentLibraryFocused || giphyTextEditing))
-                    ) {
-                        return@onKeyEvent false
-                    }
-                    if (brushMode) {
-                        if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
-                            brushMode = false
-                            selectedIds = brushUi.lastObjectId?.takeIf { history.workspace.objectById(it) != null }?.let(::setOf).orEmpty()
-                        }
-                        return@onKeyEvent true
-                    }
-                    if (event.type == KeyEventType.KeyDown && shortcutMatches(KeyboardShortcutAction.CommandPalette, event)) {
-                        toggleCommandPalette()
-                        return@onKeyEvent true
-                    }
-                    if (
-                        event.type != KeyEventType.KeyDown || editingId != null || inspectorTextEditing ||
-                        workspaceFormEditing ||
-                        showCommandPalette
-                    ) {
-                        return@onKeyEvent false
-                    }
-                    when {
-                        shortcutMatches(KeyboardShortcutAction.NewNode, event) -> {
-                            addTextNodeAtCenter()
-                            true
-                        }
+    // The canvas surface body is split into separately captured layers: one lambda capturing
+    // every piece of workspace state (230+ values) produced DEX that ART rejected with a VerifyError.
+        val compactInspectorAvailable =
+            compactLayout && !brushMode && editingId == null &&
+                (selectedRelationId != null || selectedIds.isNotEmpty())
+        val compactModalVisible =
+            compactLayout && !showCommandPalette && (
+                showCompactMenu || showWorkspaceSwitcher || showComponentLibrary || showSchemeLibrary ||
+                    showLayersPanel || showHistoryPanel || showMembersPanel || showPreferences
+            )
 
-                        shortcutMatches(KeyboardShortcutAction.Search, event) -> {
-                            openCanvasSearch()
-                            true
-                        }
-
-                        !command && event.key == Key.F -> {
-                            fitContent()
-                            true
-                        }
-
-                        shortcutMatches(KeyboardShortcutAction.Redo, event) -> {
-                            redo()
-                            true
-                        }
-
-                        shortcutMatches(KeyboardShortcutAction.Undo, event) -> {
-                            undo()
-                            true
-                        }
-
-                        shortcutMatches(KeyboardShortcutAction.SelectAll, event) -> {
-                            selectAllObjects()
-                            true
-                        }
-
-                        shortcutMatches(KeyboardShortcutAction.Copy, event) -> {
-                            copySelection()
-                            true
-                        }
-
-                        shortcutMatches(KeyboardShortcutAction.Cut, event) -> {
-                            cutSelection()
-                            true
-                        }
-
-                        shortcutMatches(KeyboardShortcutAction.Paste, event) -> {
-                            pasteFromClipboard()
-                            true
-                        }
-
-                        shortcutMatches(KeyboardShortcutAction.Duplicate, event) -> {
-                            duplicateSelection()
-                            true
-                        }
-
-                        command && event.key == Key.G && event.isShiftPressed -> {
-                            (
-                                selectedIds
-                                    .singleOrNull()
-                                    ?.let(history.workspace::objectById) as? GroupFrame
-                            )?.let(::ungroup)
-                            true
-                        }
-
-                        command && event.key == Key.G -> {
-                            groupSelection()
-                            true
-                        }
-
-                        !command && event.key == Key.Enter -> {
-                            startEditingSelectedNode()
-                        }
-
-                        shortcutMatches(KeyboardShortcutAction.Delete, event) -> {
-                            deleteSelection()
-                            true
-                        }
-
-                        event.key == Key.DirectionLeft -> {
-                            nudgeSelection(Vec2(if (event.isShiftPressed) -10f * density else -density, 0f))
-                            true
-                        }
-
-                        event.key == Key.DirectionRight -> {
-                            nudgeSelection(Vec2(if (event.isShiftPressed) 10f * density else density, 0f))
-                            true
-                        }
-
-                        event.key == Key.DirectionUp -> {
-                            nudgeSelection(Vec2(0f, if (event.isShiftPressed) -10f * density else -density))
-                            true
-                        }
-
-                        event.key == Key.DirectionDown -> {
-                            nudgeSelection(Vec2(0f, if (event.isShiftPressed) 10f * density else density))
-                            true
-                        }
-
-                        event.key == Key.Escape -> {
-                            if (multiSelectionMode) {
-                                multiSelectionMode = false
-                                selectedIds = emptySet()
-                                selectedRelationId = null
-                                dragPreviews = emptyMap()
-                                transformPreviews = emptyMap()
-                                alignmentGuides = AlignmentGuides()
-                            } else if (areaSelectionMode) {
-                                areaSelectionMode = false
-                                marquee = null
-                            } else if (showCommandPalette) {
-                                showCommandPalette = false
-                                commandPaletteQuery = ""
-                            } else if (showCompactMenu) {
-                                showCompactMenu = false
-                            } else if (showWorkspaceSwitcher) {
-                                showWorkspaceSwitcher = false
-                                workspaceDeleteArmed = false
-                            } else if (showMembersPanel) {
-                                showMembersPanel = false
-                                memberRemoveArmed = null
-                            } else if (showComponentLibrary) {
-                                showComponentLibrary = false
-                                libraryDragPreview = null
-                            } else if (showSchemeLibrary) {
-                                showSchemeLibrary = false
-                            } else if (showLayersPanel) {
-                                showLayersPanel = false
-                            } else if (showHistoryPanel) {
-                                showHistoryPanel = false
-                            } else {
-                                selectedIds = emptySet()
-                                selectedRelationId = null
-                                editingId = null
-                                dragPreviews = emptyMap()
-                                transformPreviews = emptyMap()
-                                alignmentGuides = AlignmentGuides()
-                            }
-                            true
-                        }
-
-                        else -> {
-                            false
-                        }
-                    }
-                }.focusRequester(canvasFocusRequester)
-                .focusable(),
-    ) {
+    // Canvas content: the only blur source for the glass panels.
+    val workspaceCanvasLayer: @Composable BoxScope.() -> Unit = {
         Box(
             Modifier.fillMaxSize()
                 // The blur source: background and canvas content only, never the glass panels (siblings below).
@@ -5792,15 +5630,10 @@ fun WorkspaceScreen(
                 },
             )
         } // Canvas-only observer excludes all sibling panels and input fields below.
+    }
 
-        val compactInspectorAvailable =
-            compactLayout && !brushMode && editingId == null &&
-                (selectedRelationId != null || selectedIds.isNotEmpty())
-        val compactModalVisible =
-            compactLayout && !showCommandPalette && (
-                showCompactMenu || showWorkspaceSwitcher || showComponentLibrary || showSchemeLibrary ||
-                    showLayersPanel || showHistoryPanel || showMembersPanel || showPreferences
-            )
+    // Toolbars, menus, layers, history and workspace switcher.
+    val workspaceToolbarLayer: @Composable BoxScope.() -> Unit = {
         LaunchedEffect(compactLayout, compactModalVisible, showCommandPalette) {
             if (compactLayout && (compactModalVisible || showCommandPalette)) {
                 compactInspectorExpanded = false
@@ -6956,7 +6789,10 @@ fun WorkspaceScreen(
                 }
             }
         }
+    }
 
+    // Members panel, media import, component and scheme libraries.
+    val workspaceLibraryLayer: @Composable BoxScope.() -> Unit = {
         if (showMembersPanel) {
             val activeSession = session
             GlassSurface(
@@ -7630,7 +7466,10 @@ fun WorkspaceScreen(
                 }
             }
         }
+    }
 
+    // Selection inspectors, minimap, status and drag previews.
+    val workspaceInspectorLayer: @Composable BoxScope.() -> Unit = {
         (
             if (
                 brushMode || (!compactLayout && (
@@ -8889,7 +8728,10 @@ fun WorkspaceScreen(
                 )
             }
         }
+    }
 
+    // Color, scheme, grid, background and relation dialogs.
+    val workspaceEditorDialogLayer: @Composable BoxScope.() -> Unit = {
         colorPickerTargets?.let { targets ->
             val targetsEditable =
                 targets == selectedIds && !inputBlocked &&
@@ -9205,7 +9047,10 @@ fun WorkspaceScreen(
                 fieldSize = if (compactLayout) (inspectorWidth - 148.dp).coerceIn(140.dp, 188.dp) else 188.dp,
             )
         }
+    }
 
+    // Relation insertion and AI understanding/diagram dialogs.
+    val workspaceAiDialogLayer: @Composable BoxScope.() -> Unit = {
         relationInsertion?.let { draft ->
             val insertionOwner = relationInsertionOwner
             fun insertionCurrent() =
@@ -9361,6 +9206,10 @@ fun WorkspaceScreen(
                 }
             }
         }
+    }
+
+    // Clipboard, sequence, export, pen, recovery and sync dialogs.
+    val workspaceSessionDialogLayer: @Composable BoxScope.() -> Unit = {
         pendingClipboardPaste?.let { draft ->
             val canRetry = draft.canRetry(session, history.workspace,
                 !connectionFailed && !workspaceSwitchInProgress && !syncInProgress && !mediaImportBusy &&
@@ -9660,6 +9509,10 @@ fun WorkspaceScreen(
                     } finally { draftPublicationBusy = false }
                 }, onDismiss = { showLocalSync = false })
         }
+    }
+
+    // Preferences and the command palette.
+    val workspacePreferencesLayer: @Composable BoxScope.() -> Unit = {
         if (showPreferences) {
             val preferenceOnlineStatus = when {
                 repository.isLocalOnly -> Strings.preferences.onlineUnused()
@@ -9768,6 +9621,192 @@ fun WorkspaceScreen(
                 },
             )
         }
+    }
+
+    CompositionLocalProvider(LocalGlassHazeState provides glassHazeState) {
+    WorkspaceCanvasSurface(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .onSizeChanged { canvasSize = it }
+                .onKeyEvent { event ->
+                    val command = event.isMetaPressed || event.isCtrlPressed
+                    // Bubble only: focused text fields process editing before canvas shortcuts.
+                    // The focus guard also protects keys a field intentionally leaves unhandled.
+                    if (draftReviewVisible || editingId != null || inspectorTextEditing || workspaceFormEditing ||
+                        (showComponentLibrary && (componentLibraryFocused || giphyTextEditing))
+                    ) {
+                        return@onKeyEvent false
+                    }
+                    if (brushMode) {
+                        if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
+                            brushMode = false
+                            selectedIds = brushUi.lastObjectId?.takeIf { history.workspace.objectById(it) != null }?.let(::setOf).orEmpty()
+                        }
+                        return@onKeyEvent true
+                    }
+                    if (event.type == KeyEventType.KeyDown && shortcutMatches(KeyboardShortcutAction.CommandPalette, event)) {
+                        toggleCommandPalette()
+                        return@onKeyEvent true
+                    }
+                    if (
+                        event.type != KeyEventType.KeyDown || editingId != null || inspectorTextEditing ||
+                        workspaceFormEditing ||
+                        showCommandPalette
+                    ) {
+                        return@onKeyEvent false
+                    }
+                    when {
+                        shortcutMatches(KeyboardShortcutAction.NewNode, event) -> {
+                            addTextNodeAtCenter()
+                            true
+                        }
+
+                        shortcutMatches(KeyboardShortcutAction.Search, event) -> {
+                            openCanvasSearch()
+                            true
+                        }
+
+                        !command && event.key == Key.F -> {
+                            fitContent()
+                            true
+                        }
+
+                        shortcutMatches(KeyboardShortcutAction.Redo, event) -> {
+                            redo()
+                            true
+                        }
+
+                        shortcutMatches(KeyboardShortcutAction.Undo, event) -> {
+                            undo()
+                            true
+                        }
+
+                        shortcutMatches(KeyboardShortcutAction.SelectAll, event) -> {
+                            selectAllObjects()
+                            true
+                        }
+
+                        shortcutMatches(KeyboardShortcutAction.Copy, event) -> {
+                            copySelection()
+                            true
+                        }
+
+                        shortcutMatches(KeyboardShortcutAction.Cut, event) -> {
+                            cutSelection()
+                            true
+                        }
+
+                        shortcutMatches(KeyboardShortcutAction.Paste, event) -> {
+                            pasteFromClipboard()
+                            true
+                        }
+
+                        shortcutMatches(KeyboardShortcutAction.Duplicate, event) -> {
+                            duplicateSelection()
+                            true
+                        }
+
+                        command && event.key == Key.G && event.isShiftPressed -> {
+                            (
+                                selectedIds
+                                    .singleOrNull()
+                                    ?.let(history.workspace::objectById) as? GroupFrame
+                            )?.let(::ungroup)
+                            true
+                        }
+
+                        command && event.key == Key.G -> {
+                            groupSelection()
+                            true
+                        }
+
+                        !command && event.key == Key.Enter -> {
+                            startEditingSelectedNode()
+                        }
+
+                        shortcutMatches(KeyboardShortcutAction.Delete, event) -> {
+                            deleteSelection()
+                            true
+                        }
+
+                        event.key == Key.DirectionLeft -> {
+                            nudgeSelection(Vec2(if (event.isShiftPressed) -10f * density else -density, 0f))
+                            true
+                        }
+
+                        event.key == Key.DirectionRight -> {
+                            nudgeSelection(Vec2(if (event.isShiftPressed) 10f * density else density, 0f))
+                            true
+                        }
+
+                        event.key == Key.DirectionUp -> {
+                            nudgeSelection(Vec2(0f, if (event.isShiftPressed) -10f * density else -density))
+                            true
+                        }
+
+                        event.key == Key.DirectionDown -> {
+                            nudgeSelection(Vec2(0f, if (event.isShiftPressed) 10f * density else density))
+                            true
+                        }
+
+                        event.key == Key.Escape -> {
+                            if (multiSelectionMode) {
+                                multiSelectionMode = false
+                                selectedIds = emptySet()
+                                selectedRelationId = null
+                                dragPreviews = emptyMap()
+                                transformPreviews = emptyMap()
+                                alignmentGuides = AlignmentGuides()
+                            } else if (areaSelectionMode) {
+                                areaSelectionMode = false
+                                marquee = null
+                            } else if (showCommandPalette) {
+                                showCommandPalette = false
+                                commandPaletteQuery = ""
+                            } else if (showCompactMenu) {
+                                showCompactMenu = false
+                            } else if (showWorkspaceSwitcher) {
+                                showWorkspaceSwitcher = false
+                                workspaceDeleteArmed = false
+                            } else if (showMembersPanel) {
+                                showMembersPanel = false
+                                memberRemoveArmed = null
+                            } else if (showComponentLibrary) {
+                                showComponentLibrary = false
+                                libraryDragPreview = null
+                            } else if (showSchemeLibrary) {
+                                showSchemeLibrary = false
+                            } else if (showLayersPanel) {
+                                showLayersPanel = false
+                            } else if (showHistoryPanel) {
+                                showHistoryPanel = false
+                            } else {
+                                selectedIds = emptySet()
+                                selectedRelationId = null
+                                editingId = null
+                                dragPreviews = emptyMap()
+                                transformPreviews = emptyMap()
+                                alignmentGuides = AlignmentGuides()
+                            }
+                            true
+                        }
+
+                        else -> {
+                            false
+                        }
+                    }
+                }.focusRequester(canvasFocusRequester)
+                .focusable(),
+    ) {
+        workspaceCanvasLayer()
+        workspaceToolbarLayer()
+        workspaceLibraryLayer()
+        workspaceInspectorLayer()
+        workspaceEditorDialogLayer()
+        workspaceAiDialogLayer()
+        workspaceSessionDialogLayer()
+        workspacePreferencesLayer()
     }
     } // CompositionLocalProvider(LocalGlassHazeState)
 }
