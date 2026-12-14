@@ -1,7 +1,21 @@
 package cg.creamgod.boarderless.feature.canvas
 
+import cg.creamgod.boarderless.domain.history.GroupFrameAttributes
+import cg.creamgod.boarderless.domain.history.GroupFrameAttributesChange
+import cg.creamgod.boarderless.domain.history.MediaNodeAttributes
+import cg.creamgod.boarderless.domain.history.MediaNodeAttributesChange
+import cg.creamgod.boarderless.domain.history.TextNodeAttributes
+import cg.creamgod.boarderless.domain.history.TextNodeAttributesChange
+import cg.creamgod.boarderless.domain.history.TransactionOperation
+import cg.creamgod.boarderless.domain.history.UpdateGroupFrameAttributesOperation
+import cg.creamgod.boarderless.domain.history.UpdateMediaNodeAttributesOperation
+import cg.creamgod.boarderless.domain.history.UpdateTextNodeAttributesOperation
+import cg.creamgod.boarderless.domain.history.WorkspaceOperation
 import cg.creamgod.boarderless.domain.model.CanvasObject
 import cg.creamgod.boarderless.domain.model.CanvasObjectId
+import cg.creamgod.boarderless.domain.model.GroupFrame
+import cg.creamgod.boarderless.domain.model.TextNode
+import cg.creamgod.boarderless.domain.model.Workspace
 
 internal enum class LayerMove {
     Forward,
@@ -69,4 +83,75 @@ internal fun layerZIndexUpdates(
             val nextZIndex = index.toLong()
             if (currentById.getValue(id).zIndex == nextZIndex) null else id to nextZIndex
         }.toMap()
+}
+
+/**
+ * Z-index changes for moving [selectedIds] one layer step (or to the front/back) within their
+ * draw pass. Text, image and GIPHY nodes share one draw pass, so they order against each other
+ * whatever their type; group frames always draw beneath every node and order only among
+ * themselves. Each pass is renumbered as a whole after the move.
+ */
+internal fun layerMoveUpdates(
+    objects: Collection<CanvasObject>,
+    selectedIds: Set<CanvasObjectId>,
+    move: LayerMove,
+): Map<CanvasObjectId, Long> {
+    val (groups, nodes) = objects.partition { it is GroupFrame }
+    return layerZIndexUpdates(nodes, selectedIds, move) + layerZIndexUpdates(groups, selectedIds, move)
+}
+
+/**
+ * The operation that performs [layerMoveUpdates] on [workspace], or null when nothing moves.
+ * A move that renumbers several node types (text, image, GIPHY) is one transaction, so it is
+ * still a single undo step.
+ */
+internal fun layerMoveOperation(
+    workspace: Workspace,
+    ids: Set<CanvasObjectId>,
+    move: LayerMove,
+    operationName: String,
+): WorkspaceOperation? {
+    val objects = workspace.objects.values
+    val updates = layerMoveUpdates(objects, ids, move)
+    if (updates.isEmpty()) return null
+    val moved = objects.filter { it.id in updates }
+    val operationId = "$operationName-${move.name.lowercase()}-${workspace.version}"
+    val textChanges =
+        moved.filterIsInstance<TextNode>().map { node ->
+            TextNodeAttributesChange(
+                objectId = node.id,
+                expectedVersion = node.version,
+                before = TextNodeAttributes(node.zIndex, node.locked, node.colorToken, node.shape, node.vectorPath, node.textPlacement),
+                after = TextNodeAttributes(updates.getValue(node.id), node.locked, node.colorToken, node.shape, node.vectorPath, node.textPlacement),
+            )
+        }
+    val groupChanges =
+        moved.filterIsInstance<GroupFrame>().map { group ->
+            GroupFrameAttributesChange(
+                objectId = group.id,
+                expectedVersion = group.version,
+                before = GroupFrameAttributes(group.zIndex, group.locked, group.colorToken, group.title),
+                after = GroupFrameAttributes(updates.getValue(group.id), group.locked, group.colorToken, group.title),
+            )
+        }
+    val mediaChanges =
+        moved.filter { it.isMediaObject }.map { node ->
+            MediaNodeAttributesChange(
+                objectId = node.id,
+                expectedVersion = node.version,
+                before = MediaNodeAttributes(node.zIndex, node.locked, node.mediaAltText),
+                after = MediaNodeAttributes(updates.getValue(node.id), node.locked, node.mediaAltText),
+            )
+        }
+    val operations =
+        listOfNotNull(
+            textChanges.takeIf { it.isNotEmpty() }?.let { UpdateTextNodeAttributesOperation("$operationId-text", it) },
+            groupChanges.takeIf { it.isNotEmpty() }?.let { UpdateGroupFrameAttributesOperation("$operationId-group", it) },
+            mediaChanges.takeIf { it.isNotEmpty() }?.let { UpdateMediaNodeAttributesOperation("$operationId-media", it) },
+        )
+    return when (operations.size) {
+        0 -> null
+        1 -> operations.single()
+        else -> TransactionOperation(operationId, operations)
+    }
 }

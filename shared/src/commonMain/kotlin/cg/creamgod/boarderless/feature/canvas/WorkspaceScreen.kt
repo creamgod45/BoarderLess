@@ -3365,92 +3365,15 @@ fun WorkspaceScreen(
         }
     }
 
-    fun reorderSelectedNodeLayers(move: LayerMove) {
-        val nodes =
-            history.workspace.objects.values
-                .filterIsInstance<TextNode>()
-        val selectedNodeIds =
-            sel.selectedIds.filterTo(mutableSetOf()) { id ->
-                history.workspace.objectById(id) is TextNode
-            }
-        val updates = layerZIndexUpdates(nodes, selectedNodeIds, move)
-        val changes =
-            nodes.mapNotNull { node ->
-                val nextZIndex = updates[node.id] ?: return@mapNotNull null
-                TextNodeAttributesChange(
-                    objectId = node.id,
-                    expectedVersion = node.version,
-                    before = TextNodeAttributes(node.zIndex, node.locked, node.colorToken, node.shape, node.vectorPath, node.textPlacement),
-                    after = TextNodeAttributes(nextZIndex, node.locked, node.colorToken, node.shape, node.vectorPath, node.textPlacement),
-                )
-            }
-        if (changes.isNotEmpty()) {
-            dispatchOperation(
-                UpdateTextNodeAttributesOperation(
-                    operationId = "layer-node-${move.name.lowercase()}-${history.workspace.version}",
-                    changes = changes,
-                ),
-            )
-        }
+    fun reorderLayers(ids: Set<CanvasObjectId>, move: LayerMove, operationName: String) {
+        layerMoveOperation(history.workspace, ids, move, operationName)?.let(::dispatchOperation)
     }
 
-    fun reorderSelectedGroupLayers(move: LayerMove) {
-        val groups =
-            history.workspace.objects.values
-                .filterIsInstance<GroupFrame>()
-        val selectedGroupIds =
-            sel.selectedIds.filterTo(mutableSetOf()) { id ->
-                history.workspace.objectById(id) is GroupFrame
-            }
-        val updates = layerZIndexUpdates(groups, selectedGroupIds, move)
-        val changes =
-            groups.mapNotNull { group ->
-                val nextZIndex = updates[group.id] ?: return@mapNotNull null
-                GroupFrameAttributesChange(
-                    objectId = group.id,
-                    expectedVersion = group.version,
-                    before = GroupFrameAttributes(group.zIndex, group.locked, group.colorToken, group.title),
-                    after = GroupFrameAttributes(nextZIndex, group.locked, group.colorToken, group.title),
-                )
-            }
-        if (changes.isNotEmpty()) {
-            dispatchOperation(
-                UpdateGroupFrameAttributesOperation(
-                    operationId = "layer-group-${move.name.lowercase()}-${history.workspace.version}",
-                    changes = changes,
-                ),
-            )
-        }
-    }
+    fun reorderSelectedNodeLayers(move: LayerMove) =
+        reorderLayers(sel.selectedIds.filterTo(mutableSetOf()) { history.workspace.objectById(it) is TextNode }, move, "layer-node")
 
-    fun reorderSelectedMediaLayers(move: LayerMove) {
-        val media =
-            history.workspace.objects.values
-                .filter { it.isMediaObject }
-        val selectedMediaIds =
-            sel.selectedIds.filterTo(mutableSetOf()) { id ->
-                history.workspace.objectById(id)?.isMediaObject == true
-            }
-        val updates = layerZIndexUpdates(media, selectedMediaIds, move)
-        val changes =
-            media.mapNotNull { node ->
-                val nextZIndex = updates[node.id] ?: return@mapNotNull null
-                MediaNodeAttributesChange(
-                    objectId = node.id,
-                    expectedVersion = node.version,
-                    before = MediaNodeAttributes(node.zIndex, node.locked, node.mediaAltText),
-                    after = MediaNodeAttributes(nextZIndex, node.locked, node.mediaAltText),
-                )
-            }
-        if (changes.isNotEmpty()) {
-            dispatchOperation(
-                UpdateMediaNodeAttributesOperation(
-                    operationId = "layer-media-${move.name.lowercase()}-${history.workspace.version}",
-                    changes = changes,
-                ),
-            )
-        }
-    }
+    fun reorderSelectedGroupLayers(move: LayerMove) =
+        reorderLayers(sel.selectedIds.filterTo(mutableSetOf()) { history.workspace.objectById(it) is GroupFrame }, move, "layer-group")
 
     fun transformSelectedNodesAsSelection(
         operationName: String,
@@ -6339,46 +6262,11 @@ fun WorkspaceScreen(
             val selectedLayerObject = sel.selectedIds.singleOrNull()?.let(history.workspace::objectById)
 
             fun canMoveSelectedLayer(move: LayerMove): Boolean =
-                when (selectedLayerObject) {
-                    is TextNode -> {
-                        layerZIndexUpdates(
-                            history.workspace.objects.values
-                                .filterIsInstance<TextNode>(),
-                            setOf(selectedLayerObject.id),
-                            move,
-                        ).isNotEmpty()
-                    }
-
-                    is GroupFrame -> {
-                        layerZIndexUpdates(
-                            history.workspace.objects.values
-                                .filterIsInstance<GroupFrame>(),
-                            setOf(selectedLayerObject.id),
-                            move,
-                        ).isNotEmpty()
-                    }
-
-                    is MediaNode, is cg.creamgod.boarderless.domain.model.ExternalMediaNode -> {
-                        layerZIndexUpdates(
-                            history.workspace.objects.values
-                                .filter { it.isMediaObject },
-                            setOf(selectedLayerObject.id),
-                            move,
-                        ).isNotEmpty()
-                    }
-
-                    else -> {
-                        false
-                    }
-                }
+                selectedLayerObject != null &&
+                    layerMoveUpdates(history.workspace.objects.values, setOf(selectedLayerObject.id), move).isNotEmpty()
 
             fun moveSelectedLayer(move: LayerMove) {
-                when (selectedLayerObject) {
-                    is TextNode -> reorderSelectedNodeLayers(move)
-                    is GroupFrame -> reorderSelectedGroupLayers(move)
-                    is MediaNode, is cg.creamgod.boarderless.domain.model.ExternalMediaNode -> reorderSelectedMediaLayers(move)
-                    else -> Unit
-                }
+                if (selectedLayerObject != null) reorderLayers(setOf(selectedLayerObject.id), move, "layer")
             }
             GlassSurface(
                 modifier =
@@ -7780,18 +7668,12 @@ fun WorkspaceScreen(
             val singleMedia = selectedMedia.singleOrNull()
             val allMediaLocked = selectedMedia.isNotEmpty() && selectedMedia.all { it.locked }
             val anyMediaLocked = selectedMedia.any { it.locked }
-            val allNodes =
-                history.workspace.objects.values
-                    .filterIsInstance<TextNode>()
-            val allGroups =
-                history.workspace.objects.values
-                    .filterIsInstance<GroupFrame>()
             val selectedNodeIds = selectedNodes.mapTo(mutableSetOf()) { it.id }
             val selectedGroupIds = selectedGroups.mapTo(mutableSetOf()) { it.id }
 
-            fun canMoveNodes(move: LayerMove): Boolean = layerZIndexUpdates(allNodes, selectedNodeIds, move).isNotEmpty()
+            fun canMoveNodes(move: LayerMove): Boolean = layerMoveUpdates(history.workspace.objects.values, selectedNodeIds, move).isNotEmpty()
 
-            fun canMoveGroups(move: LayerMove): Boolean = layerZIndexUpdates(allGroups, selectedGroupIds, move).isNotEmpty()
+            fun canMoveGroups(move: LayerMove): Boolean = layerMoveUpdates(history.workspace.objects.values, selectedGroupIds, move).isNotEmpty()
             var groupTitleDraft by remember(singleGroup?.id, singleGroup?.version) {
                 mutableStateOf(singleGroup?.title.orEmpty())
             }
